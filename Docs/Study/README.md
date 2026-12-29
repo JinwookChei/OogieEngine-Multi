@@ -1,7 +1,9 @@
 # 📚 OogieEngine_Server 학습 정리
 
-> 💡 OogieEngine(직접 만든 DirectX11 엔진)에 **IOCP 기반 C++ 게임 서버**를 붙이면서 배운 내용을 Phase/Step 단위로 정리한 문서입니다.
+> 💡 OogieEngine(직접 만든 DirectX11 엔진)에 **C++ 게임 서버**를 붙이면서 배운 내용을 Phase/Step 단위로 정리한 문서입니다.
 > 나중에 다시 읽을 때 **"왜 이렇게 만들었는지"** 를 이해하는 것이 목표입니다. 코드 전문은 저장소에 있고, 여기에는 핵심 코드와 이유만 담습니다.
+
+> 📝 Phase 0 ~ 1-3은 **Windows(Visual Studio)** 에서 작업한 기록입니다. 2026-12-29부터 서버를 **Ubuntu(CMake, epoll)** 로 옮기고 있으며, 바뀐 내용은 `Plan.md`의 Phase L에 있습니다.
 
 ---
 
@@ -13,7 +15,8 @@
 | 1-1 | [Phase1-1_Foundation.md](Phase1-1_Foundation.md) | Types, CoreMacro, CoreTLS, ThreadManager, CoreGlobal, CorePch | ✅ 완료 |
 | 1-2 | [Phase1-2_Synchronization.md](Phase1-2_Synchronization.md) | Atomic vs Mutex, RW SpinLock, LockGuard, DeadLockProfiler(DFS 사이클 검출) | ✅ 완료 |
 | 1-3 | [Phase1-3_Memory.md](Phase1-3_Memory.md) | 할당기(Base/Stomp/Pool/Stl), MemoryPool(SLIST), Memory(크기별 풀 48개), MakeShared, Container 별칭, ObjectPool | ✅ 완료 |
-| 1-4 | — | 네트워크 (IOCP, Session, Service) | ⬜ |
+| L | [PhaseL_Linux.md](PhaseL_Linux.md), [PhaseL_mmap.md](PhaseL_mmap.md) (개념 정리) | Linux 이식 (CMake, Stomp 가드 페이지, lock-free 스택) | 🚧 진행 중 |
+| 1-4 | — | 네트워크 (epoll, Session, Service) | ⬜ |
 | 1-5 | — | 버퍼 & 패킷 조립 | ⬜ |
 | 1-6 | — | Job 시스템 | ⬜ |
 
@@ -25,12 +28,12 @@
 GameServer (exe) ──include──▶ pch.h ──▶ CorePch.h ─┬─ Types.h        (정수/동기화 타입 별칭, SharedPtr)
 DummyClient (exe)                                   ├─ CoreMacro.h    (CRASH, ASSERT_CRASH, STATIC_ASSERT ...)
                                                     ├─ CoreTLS.h      (LThreadId, LLockStack)
-        ServerCore.lib (static) ◀──link──           ├─ CoreGlobal.h   (GThreadManager, GDeadLockProfiler, GMemory)
+       libServerCore.a (static) ◀──link──           ├─ CoreGlobal.h   (GThreadManager, GDeadLockProfiler, GMemory)
                                                     ├─ Lock.h         (RW SpinLock, LockGuard, USE_LOCK)
                                                     ├─ Memory.h       (xnew / xdelete, StlAllocator, MakeShared → Allocator.h)
                                                     └─ Container.h    (Vector, List, Map, HashMap, String ... = StlAllocator 별칭)
         ObjectPool.h  : 필요한 곳에서 직접 include (타입 전용 풀)
-        MemoryPool.h  : ServerCore 내부 전용 (Windows.h 필요)
+        MemoryPool.h  : ServerCore 내부 전용
 
 main()
  └─ CoreGlobal coreGlobal;   ← 전역 매니저 생성 (소멸은 main 종료 시 역순)

@@ -1,6 +1,6 @@
 # OogieEngine_Server Plan
 
-> 목표: 직접 만든 DirectX11 엔진(OogieEngine)에 **IOCP 기반 C++ 게임 서버**를 붙여 2~10명이 동시에 접속하고, 각자 캐릭터를 움직이면 서버를 통해 다른 유저 화면에 반영되는 멀티플레이를 완성한다.
+> 목표: 직접 만든 DirectX11 엔진(OogieEngine)에 **Linux(Ubuntu) epoll 기반 C++ 게임 서버**를 붙여 2~10명이 동시에 접속하고, 각자 캐릭터를 움직이면 서버를 통해 다른 유저 화면에 반영되는 멀티플레이를 완성한다.
 > 학습 목적(멀티스레드, TCP/UDP) + 포트폴리오 목적이므로 **모든 코드는 직접 작성**한다.
 > 참고 자료: 인프런 Rookiss Part4 게임 서버 강의 소스(`MMOServer_example/`)
 
@@ -10,19 +10,20 @@
 
 | 항목 | 상태 |
 |---|---|
-| 작업 브랜치 | `feature/phase1-servercore` |
-| 현재 위치 | **Phase 1-3 완료** (2026-11-18, 코드·테스트·학습 정리·다이어그램·Notion·커밋 모두 끝). 다음: **Phase 1-4 Step 1 `SocketUtils` 안내부터 시작** (아직 설명 전) |
-| 완료 | Phase 0 / Phase 1-1 전체 / Phase 1-2 전체 (Lock, LockGuard, 매크로, DeadLockProfiler Push/Pop/CheckCycle, 사이클 테스트) / Phase 1-3 Step 1 (BaseAllocator, xnew/xdelete) / Step 2 (StompAllocator, `DefaultAllocator` Debug 전용) / Step 3-1 (MemoryHeader) / Step 3-2 (MemoryPool) / Step 4-1 (Memory, GMemory) / Step 4-2 (PoolAllocator, Release의 `DefaultAllocator` 교체) / Step 5 (MakeShared) / Step 6-1 (StlAllocator, `USize`) / Step 6-2 (MakeShared → `std::allocate_shared`) / Step 7 (Container.h 별칭) / Step 8-1 (ObjectPool, ObjectPoolBase) / Step 8-2 (ObjectPool::MakeShared) |
-| 마지막 작업 | 2026-11-18 (세션 끝) — Phase 1-3 마무리: README 전체 그림 갱신, Notion 업로드(Phase 1-3 Step 5~8-2 추가 + 다이어그램 2개), 커밋 `3e7181a`(Step 8-2 코드)·`60e54f9`(문서) push, `ObjectPool.cpp` `static_cast` 띄어쓰기 수정. / 2026-11-18 — 다이어그램: `Docs/Diagrams/Phase1-3_Memory.html`을 Step 8-2까지 확장(입구별 경로, Stomp 계산기, MemoryPool 조작, Vector 재할당, ObjectPool, 두 MakeShared는 "답 보기" 버튼 뒤), 새 파일 `Phase1-3_MemoryPool.html`(Memory ↔ MemoryPool 관계). 학습 정리에 링크 2줄. StlAllocator 설명 + Step 8-2 Q1·Q2, Step 6-2 Q1·Q2 해설 기록 (해설 요청). / 2026-11-18 — Step 8-2: `MakeShared`는 사용자가 쓰다가 막혀서 요청으로 Claude가 작성 (`Pop` → 3인자 `SharedPtr(pObj, Push, StlAllocator<Type>())`), `[MakeShared]` 블록 주석 추가. 테스트 `ObjectPoolMakeShared`는 요청으로 Claude가 작성. 이때 `StlAllocator` 클래스 본문의 `STATIC_ASSERT(alignof(Type))`가 불완전 타입(컨트롤 블록) 때문에 C2139를 내서 `allocate()` 안으로 옮김. Debug/Release 전체 OK. / 2026-11-17 — Step 8-1: `ObjectPoolBase`는 사용자가 작성, `ObjectPool<Type>` 템플릿·`[ObjectPool]` 블록 주석·테스트 2개(`ObjectPoolPopPush`, `ObjectPoolConcurrent`, 보조 클래스 `ObjectPoolTestBlock`)·프로젝트 등록·`ObjectPool.cpp`의 `pch.h` include는 사용자 요청으로 Claude가 작성. 확인 질문 2개 정리. / 2026-11-11 — 정수 타입 별칭 PascalCase로 변경(`int32` → `Int32`, `SharedPtr<T>` 추가, 커밋 `76e7baa`), Step 5 MakeShared 구현 + 테스트 2개 (`MakeSharedRefCount`, `MakeSharedPoolReuse`), 확인 질문 2개 정리. Notion 업로드 스킬(`notion-sync`) 추가, 학습 정리를 Notion에 Phase 1-3 Step 4-2까지 반영. Step 6-1 StlAllocator + `USize` 별칭 + 테스트 2개 (`StlAllocatorAllocFree`, `StlAllocatorContainers`), 확인 질문 2개 정리. Step 6-2 MakeShared를 `allocate_shared`로 변경 + 테스트 수정/추가 (`MakeSharedPoolReuse`, `MakeSharedWeakHoldsBlock`), 코드와 테스트는 사용자 요청으로 Claude가 작성. Step 7 `Container.h` + 테스트 2개 (`ContainerAliases`, `ContainerString`)는 사용자 요청으로 Claude가 작성, 확인 질문 2개 정리. 학습 정리에서 "🔧 강의와 다른 점" 섹션은 앞으로 쓰지 않기로 함 (기존 것은 유지) |
-| Notion | Phase 1-3 전체(Step 8-2까지) + 다이어그램 2개 반영 (2026-11-18). Phase 1-3 페이지 "🗑️ 옛 다이어그램 (삭제 예정)" 섹션(제목 + embed 2개)은 사용자가 직접 삭제 |
+| 작업 브랜치 | `claude/project-thread-lolmrh` (`feature/phase1-servercore`의 최신 커밋에서 갈라짐) |
+| 현재 위치 | **Phase L (Linux 이식) Step L-2 완료** (2026-12-29). 다음: **Step L-3 `MemoryPool`** (Mutex 버전 성능 측정부터) |
+| 완료 | Phase L Step L-1 (CMake, 1:1 이식) / Step L-2 (Stomp 가드 페이지, 크기 기록) / Phase 0 / Phase 1-1 전체 / Phase 1-2 전체 (Lock, LockGuard, 매크로, DeadLockProfiler Push/Pop/CheckCycle, 사이클 테스트) / Phase 1-3 Step 1 (BaseAllocator, xnew/xdelete) / Step 2 (StompAllocator, `DefaultAllocator` Debug 전용) / Step 3-1 (MemoryHeader) / Step 3-2 (MemoryPool) / Step 4-1 (Memory, GMemory) / Step 4-2 (PoolAllocator, Release의 `DefaultAllocator` 교체) / Step 5 (MakeShared) / Step 6-1 (StlAllocator, `USize`) / Step 6-2 (MakeShared → `std::allocate_shared`) / Step 7 (Container.h 별칭) / Step 8-1 (ObjectPool, ObjectPoolBase) / Step 8-2 (ObjectPool::MakeShared) |
+| 마지막 작업 | 2026-12-29 — Server를 Ubuntu로 이식 시작: CMake 구성, MSVC/Windows 전용 코드 치환, 문서 갱신. Debug/Release 빌드와 정상 테스트 통과 확인. / 2026-11-18 (세션 끝) — Phase 1-3 마무리: README 전체 그림 갱신, Notion 업로드(Phase 1-3 Step 5~8-2 추가 + 다이어그램 2개), 커밋 `3e7181a`(Step 8-2 코드)·`60e54f9`(문서) push, `ObjectPool.cpp` `static_cast` 띄어쓰기 수정. / 2026-11-18 — 다이어그램: `Docs/Diagrams/Phase1-3_Memory.html`을 Step 8-2까지 확장(입구별 경로, Stomp 계산기, MemoryPool 조작, Vector 재할당, ObjectPool, 두 MakeShared는 "답 보기" 버튼 뒤), 새 파일 `Phase1-3_MemoryPool.html`(Memory ↔ MemoryPool 관계). 학습 정리에 링크 2줄. StlAllocator 설명 + Step 8-2 Q1·Q2, Step 6-2 Q1·Q2 해설 기록 (해설 요청). / 2026-11-18 — Step 8-2: `MakeShared`는 사용자가 쓰다가 막혀서 요청으로 Claude가 작성 (`Pop` → 3인자 `SharedPtr(pObj, Push, StlAllocator<Type>())`), `[MakeShared]` 블록 주석 추가. 테스트 `ObjectPoolMakeShared`는 요청으로 Claude가 작성. 이때 `StlAllocator` 클래스 본문의 `STATIC_ASSERT(alignof(Type))`가 불완전 타입(컨트롤 블록) 때문에 C2139를 내서 `allocate()` 안으로 옮김. Debug/Release 전체 OK. / 2026-11-17 — Step 8-1: `ObjectPoolBase`는 사용자가 작성, `ObjectPool<Type>` 템플릿·`[ObjectPool]` 블록 주석·테스트 2개(`ObjectPoolPopPush`, `ObjectPoolConcurrent`, 보조 클래스 `ObjectPoolTestBlock`)·프로젝트 등록·`ObjectPool.cpp`의 `pch.h` include는 사용자 요청으로 Claude가 작성. 확인 질문 2개 정리. / 2026-11-11 — 정수 타입 별칭 PascalCase로 변경(`int32` → `Int32`, `SharedPtr<T>` 추가, 커밋 `76e7baa`), Step 5 MakeShared 구현 + 테스트 2개 (`MakeSharedRefCount`, `MakeSharedPoolReuse`), 확인 질문 2개 정리. Notion 업로드 스킬(`notion-sync`) 추가, 학습 정리를 Notion에 Phase 1-3 Step 4-2까지 반영. Step 6-1 StlAllocator + `USize` 별칭 + 테스트 2개 (`StlAllocatorAllocFree`, `StlAllocatorContainers`), 확인 질문 2개 정리. Step 6-2 MakeShared를 `allocate_shared`로 변경 + 테스트 수정/추가 (`MakeSharedPoolReuse`, `MakeSharedWeakHoldsBlock`), 코드와 테스트는 사용자 요청으로 Claude가 작성. Step 7 `Container.h` + 테스트 2개 (`ContainerAliases`, `ContainerString`)는 사용자 요청으로 Claude가 작성, 확인 질문 2개 정리. 학습 정리에서 "🔧 강의와 다른 점" 섹션은 앞으로 쓰지 않기로 함 (기존 것은 유지) |
+| Notion | `mmap 정리` 페이지 추가 (2026-12-29). Phase 1-3 전체(Step 8-2까지) + 다이어그램 2개 반영 (2026-11-18). Phase 1-3 페이지 "🗑️ 옛 다이어그램 (삭제 예정)" 섹션(제목 + embed 2개)은 사용자가 직접 삭제 |
 | 남은 숙제 | 없음 (`ObjectPool.cpp`의 `static_cast <Int32>` 띄어쓰기 2026-11-18 수정) |
 
 **확인 질문 (미답변)**
-- 없음. Phase 1-3 Step 6-2 Q1·Q2, Step 8-2 Q1·Q2는 2026-11-18 해설 요청으로 Claude가 `💬 해설` 기록
+- Phase L Step L-2 Q1(왜 100개 중 1개만 잡혔나), Q2(주소 재사용과 Use-After-Free) → `Docs/Study/PhaseL_Linux.md`
+- Phase 1-3까지는 없음. Phase 1-3 Step 6-2 Q1·Q2, Step 8-2 Q1·Q2는 2026-11-18 해설 요청으로 Claude가 `💬 해설` 기록
 - 그 외 없음. Phase 1-2 Step 3~6, Phase 1-3 Step 1~2의 미답변 질문은 2026-10-28 사용자 요청으로 Claude가 해설을 채움 (학습 정리 문서의 `💬 (해설 요청)`)
 
 **테스트 현황** (`GameServer/Test.cpp`, Step 4·6에서 사용자 요청으로 Claude가 작성)
-- 정상: `LockReentrancy`, `LockContention`, `NoCycleLock`, `XnewXdelete`, `StompAllocFree`, `MemoryHeaderAttachDetach`, `MemoryPoolReuse`, `MemoryPoolConcurrent`, `MemoryAllocReuse`, `MemoryBoundarySizes`, `MemoryConcurrent`, `PoolAllocatorAllocFree`, `MakeSharedRefCount`, `StlAllocatorAllocFree`, `StlAllocatorContainers`, `ContainerAliases`, `ContainerString`, `ObjectPoolPopPush`, `ObjectPoolConcurrent`, `ObjectPoolMakeShared` → Debug/Release 모두 통과 (ObjectPool의 재사용/useCount 검사는 Release만). `XnewPoolReuse`, `MakeSharedPoolReuse`, `MakeSharedWeakHoldsBlock` → Release 통과, Debug는 SKIP
+- 정상: `LockReentrancy`, `LockContention`, `NoCycleLock`, `XnewXdelete`, `StompAllocFree`, `StompNoLeak`, `StompGuardPage`, `MemoryHeaderAttachDetach`, `MemoryPoolReuse`, `MemoryPoolConcurrent`, `MemoryAllocReuse`, `MemoryBoundarySizes`, `MemoryConcurrent`, `PoolAllocatorAllocFree`, `MakeSharedRefCount`, `StlAllocatorAllocFree`, `StlAllocatorContainers`, `ContainerAliases`, `ContainerString`, `ObjectPoolPopPush`, `ObjectPoolConcurrent`, `ObjectPoolMakeShared` → Debug/Release 모두 통과 (ObjectPool의 재사용/useCount 검사는 Release만). `XnewPoolReuse`, `MakeSharedPoolReuse`, `MakeSharedWeakHoldsBlock` → Release 통과, Debug는 SKIP
 - `CrashStompUseAfterFree`(Debug만 AV), `CrashStompOverflow`(Debug/Release 모두 AV) → 사용자 확인 완료 (2026-10-27)
 - `CrashMemoryPoolDoublePush`(ASSERT_CRASH, Debug/Release) → 사용자 확인 완료 (2026-10-28)
 - `CrashMemoryDoubleRelease`(ASSERT_CRASH) → 사용자 확인 완료 (2026-10-31)
@@ -31,12 +32,9 @@
 - 사소함: `#endif // DEBUG` → `// _DEBUG`, `CoreTLS.h` 주석 스페이스 들여쓰기, `Lock.cpp`의 대화 주석 블록(`MEMO:` 표시 없음)
 
 **다음에 할 일**
-0. 작업 시작 전 `git pull` (브랜치 `feature/phase1-servercore`). 새 PC면 `Setup.md` 확인 (Protobuf lib, `MMOServer_example/`)
-1. **Phase 1-4 Step 1: `SocketUtils`** — Step 구성(목표 → 개념 → 작성 순서·명세·힌트 → 확인 → 확인 질문)으로 안내. 다룰 것: `WSAStartup`/`WSACleanup`(CoreGlobal 생성·소멸 순서), `WSAIoctl`로 `AcceptEx`/`ConnectEx`/`DisconnectEx` 함수 포인터 얻기, 소켓 옵션(`SO_REUSEADDR`, `SO_LINGER`, `TCP_NODELAY`, `SO_UPDATE_ACCEPT_CONTEXT`), `CreateSocket`(`WSASocket` + `WSA_FLAG_OVERLAPPED`)
-   - ⚠️ `WinSock2.h`/`MSWSock.h`는 `Windows.h`보다 먼저 include해야 하고, `CorePch.h`·공개 헤더로 퍼지면 안 된다 (CLAUDE.md `Windows.h` 범위 규칙). `ws2_32.lib` 링크 필요
-   - 학습 정리는 새 파일 `Docs/Study/Phase1-4_Network.md` + README 목차 행 추가, 다이어그램은 필요하면 `Docs/Diagrams/Phase1-4_IOCP.html`
-2. 이어서 `NetAddress` → `IocpCore`/`IocpObject`/`IocpEvent` → `Listener` → `Session` → `Service` → Echo 서버 테스트 (아래 Phase 1-4 체크리스트). Echo 서버가 동작하면 main 머지 고려
-3. (사용자) Notion Phase 1-3 페이지의 "🗑️ 옛 다이어그램 (삭제 예정)" 섹션(제목 + embed 2개) 삭제
+0. 작업 시작 전 `git pull`. 새 PC면 `Setup.md` 확인
+1. **Phase L Step L-3**: Mutex 버전 성능을 먼저 잰 뒤, 직접 만든 lock-free 스택으로 교체하고 일반 할당(`malloc`, `new`)과 비교 검증한다
+2. **Phase L Step L-4**: 정리 후 Phase 1-4 Step 1 `SocketUtils`(Linux 소켓)로 간다
 
 **테스트 코드 규칙**: 테스트는 `GameServer/Test.h`/`Test.cpp`에 함수로 작성하고 `main`에서 호출만 한다. Claude는 테스트 코드를 주지 않고 지시만, 힌트 요청 시에만 코드 조각. **사용자가 "테스트를 작성해 달라"고 요청하면** Claude가 작성하고 Debug/Release 빌드·실행으로 확인한다 (Step 2, 3-1, 3-2는 요청으로 Claude가 작성). 지시할 때는 **테스트 함수 이름과 보조 클래스 이름을 먼저 정해서** 준다. 정상 테스트는 `main`에서 항상 켜 두고, 크래시 테스트(`Crash` 접두사)만 주석으로 둔다. 테스트는 값을 출력만 하지 않고 코드가 비교해서 `OK`/`FAIL`을 낸다.
 
@@ -50,8 +48,10 @@
 
 | 항목 | 결정 | 이유 |
 |---|---|---|
-| 네트워크 | Windows IOCP + TCP (UDP는 Phase 8에서 실험) | 강의 흐름과 일치, MMORPG 표준 |
-| 서버 구조 | `ServerCore`(static lib) + `GameServer`(exe) + `DummyClient`(exe) | 강의 구조 유지, 클라이언트도 ServerCore 재사용 가능 |
+| 네트워크 | Linux **epoll** + TCP (UDP와 io_uring 비교는 Phase 8에서 실험) | 서버를 Ubuntu로 옮김 (2026-12-29). epoll은 Linux 서버의 표준적인 선택이고 자료가 많다 |
+| 서버 구조 | `ServerCore`(static lib) + `GameServer`(exe) + `DummyClient`(exe) | 강의 구조 유지. ServerCore는 **Linux 전용** |
+| 빌드 | CMake + g++ (C++17), Debug/Release | Visual Studio 솔루션 대체 |
+| 클라이언트 네트워크 | Windows Client에 Winsock 기반 네트워크 모듈을 따로 만든다. 서버와는 `.proto`와 패킷 헤더 규약만 공유 | Client는 Windows에 그대로 두고 Ubuntu 서버에 접속한다 |
 | 동시성 모델 | 워커 스레드 N개 + **Room = JobQueue** (Room 내부는 싱글스레드처럼 작성) | 락 최소화, 강의 핵심 |
 | 직렬화 | Protobuf 3.17.2 + PacketGenerator(자동 핸들러 생성) | 강의 동일 |
 | 이동 동기화 권한 | **1단계: 클라이언트 이동 + 서버 검증(속도/거리 체크) + 브로드캐스트** → 2단계(선택): 서버 시뮬레이션 | MMORPG에서 가장 흔한 방식. 바로 동작하는 결과를 빨리 보고, 이후 권한을 점진적으로 강화 |
@@ -72,11 +72,11 @@ OogieEngine-Multi/
 │  ├ Engine/                  # + ObjectId, DestroyActor, 입력/이동 분리
 │  └ Content/                 # + NetworkManager, ServerSession, LocalPlayer/RemotePlayer
 ├ Server/
-│  ├ Server.sln
-│  ├ ServerCore/              # IOCP, Session, Lock, Memory, JobQueue ...
+│  ├ CMakeLists.txt
+│  ├ ServerCore/              # epoll, Session, Lock, Memory, JobQueue ...
 │  ├ GameServer/              # GameSession, Room, Player, ClientPacketHandler
 │  ├ DummyClient/             # 봇 부하 테스트
-│  ├ Common/Protobuf/         # *.proto, protoc, GenPackets.bat
+│  ├ Common/Protobuf/         # *.proto, GenPackets.sh
 │  ├ Tools/PacketGenerator/   # Python + Jinja2
 │  └ Libraries/               # Include(protobuf), Libs(ServerCore, Protobuf)
 ├ MMOServer_example/          # 참고용 (git 제외)
@@ -89,6 +89,7 @@ OogieEngine-Multi/
 
 ```
 Phase 0  환경 준비
+Phase L  Server를 Ubuntu로 이식 (Phase 1-3과 1-4 사이에 진행)
 Phase 1  ServerCore 직접 구현 (강의 복습)         ──┐
 Phase 2  패킷 파이프라인 (Protobuf + Generator)     │ 서버 단독
 Phase 3  GameServer 컨텐츠 (입장/스폰/이동)       ──┘
@@ -119,6 +120,47 @@ Phase 9  포트폴리오 정리
 - [ ] Python + Jinja2 설치 (PacketGenerator용)
 
 **완료 기준**: 빈 GameServer가 ServerCore.lib을 링크해 x64 Debug/Release로 빌드된다.
+
+---
+
+## Phase L. Server를 Ubuntu로 이식 (2026-12-29 시작)
+
+> Client는 Windows에 그대로 둔다. Server만 옮기고, 나중에 Windows Client가 Ubuntu 서버에 접속한다.
+> Phase 0 ~ 1-3의 체크 항목은 Windows에서 작업한 기록이라 고치지 않는다. 바뀐 내용은 여기에 적는다.
+
+| Windows | Linux | 상태 |
+|---|---|---|
+| `Server.sln`, `.vcxproj` | `Server/CMakeLists.txt` | ✅ |
+| `#pragma comment(lib)`, `__analysis_assume`, `SetConsoleOutputCP` | 제거 | ✅ |
+| `_aligned_malloc` / `_aligned_free` | `std::aligned_alloc` / `std::free` | ✅ |
+| `VirtualAlloc` / `VirtualFree` | `mmap` / `munmap` | ✅ L-2에서 가드 페이지, 크기 기록 추가 |
+| `SLIST` (lock-free) | `Mutex` + 단일 연결 리스트 | ⚠️ 임시, L-3에서 교체 |
+| IOCP, `AcceptEx`, `WSASend` | epoll, `accept4`, `sendmsg` | Phase 1-4에서 새로 작성 |
+
+- [x] Step L-1 CMake 구성, 1:1 이식 — Debug/Release 정상 테스트 통과, 크래시 테스트 8개를 하나씩 실행해 기대한 결과 확인
+- [x] Step L-2 `StompAllocator`: 가드 페이지(`mprotect`)와 매핑 크기 기록
+  - 이식 직후 측정: 1바이트 오버플로를 100개 중 1개만 검출, 5000바이트 할당/해제 1000회에 1000페이지 누수. **그런데도 기존 테스트는 전부 OK**
+  - [x] `Alloc`: 크기 기록 + 가드 페이지 (2026-12-29 사용자 작성). 1바이트 오버플로 검출 **1/100 → 100/100** (16, 4096, 5008바이트 모두)
+  - [x] `Release`: 기록한 크기를 읽어 전체 반납 (2026-12-29 사용자 작성). 5000바이트 할당/해제 1000회 누수 **1000페이지 → 0페이지**. Debug OK 20 / Release OK 23, FAIL 0
+  - 트러블슈팅: `Alloc`만 고친 중간 상태에서 Debug `ObjectPoolConcurrent`가 `mprotect` 실패(errno 12, ENOMEM)로 크래시. RAM 부족이 아니라 `/proc/<pid>/maps`가 65,531줄로 `vm.max_map_count`(65,530)에 걸린 것. 할당마다 앞뒤 페이지가 누수되어 매핑 개수가 쌓였다
+  - 트러블슈팅: `Release`에서 이미 전체 크기인 값에 2페이지를 더 더해 `munmap` → 옆의 `vvar` 영역까지 해제하려다 실패, `ASSERT_CRASH(res == 0)`이 검출
+  - [x] 테스트 추가 (요청으로 Claude가 작성): `StompGuardPage`(연속 할당 100개 모두 검출), `StompNoLeak`(여러 페이지 할당 반복 후 누수 0). 일부러 망가뜨린 코드에서 각각 FAIL이 나는 것도 확인
+  - [x] `Allocator.h`의 Windows 기준 설명 주석을 Linux 기준으로 수정
+- [ ] Step L-3 `MemoryPool`: lock-free 스택 (CAS, ABA 문제, 순번 태그)
+  - ⚠️ 교체하기 **전에** 아래 비교 검증의 Mutex 버전 수치를 먼저 재 둔다 (교체하면 다시 재기 번거롭다)
+- [ ] Step L-3 비교 검증: **일반 할당 vs 직접 만든 `MemoryPool`** (2026-12-29 사용자 요청, 포트폴리오용)
+  - 목적: "풀을 만들었다"가 아니라 "일반 할당과 비교해 보고 선택했다"를 숫자로 보인다. 풀이 더 느린 구간이 나와도 그대로 기록한다
+  - 비교 대상: ① `malloc`/`free` ② `new`/`delete` ③ Mutex `MemoryPool` ④ lock-free `MemoryPool` ⑤ `xnew`/`xdelete`(크기별 풀 전체 경로)
+  - 바꿔 볼 조건
+    - 스레드 수: 1, 2, 4, 8, 16
+    - 크기: 32, 256, 1024, 4096바이트 (크기가 섞인 경우도 포함)
+    - 사용 방식: 바로 해제 / 여러 개를 모았다가 해제 / **다른 스레드에서 해제** (게임 서버의 패킷, Job과 비슷한 경우)
+  - 잴 값: 초당 처리 횟수, 1회 시간의 중앙값과 p99, 메모리 사용량(RSS)
+  - 공정하게 재는 규칙: **Release만** 사용(Debug는 `StompAllocator`라 비교 의미가 없음), 풀은 미리 채운 경우와 처음부터 시작하는 경우를 나눔, 받은 메모리에 값을 써서 최적화로 사라지지 않게 함, 5회 이상 반복해 중앙값 사용, CPU·커널·컴파일러 버전 기록
+  - 결과물: 결과 표와 그래프, "언제 풀이 유리하고 언제 불리한가" 결론, 재현 명령 → `Docs/Study/`에 정리하고 Phase 9에서 사용
+- [ ] Step L-4 정리: `Server.sln`/`.vcxproj`/`.filters` 삭제, 학습 정리 문서 추가
+
+**완료 기준**: Debug/Release에서 정상 테스트 전부 OK, 크래시 테스트가 기대한 곳에서 멈춤, ThreadSanitizer 경고 없음.
 
 ---
 
@@ -161,20 +203,21 @@ Phase 9  포트폴리오 정리
 - [x] Step 7 `Container.h` (`Vector`, `List`, `Deque`, `Map`, `Set`, `HashMap`, `HashSet`, `Queue`, `Stack`, `PriorityQueue`, `String`, `WString`, CorePch에 추가) — 테스트 `ContainerAliases` / `ContainerString`
 - [x] 테스트: Stomp 모드에서 해제 후 접근(Use-After-Free) 시 즉시 크래시 확인
 
-### 1-4. 네트워크
-- [ ] `SocketUtils` (WSAStartup, `AcceptEx`/`ConnectEx`/`DisconnectEx` 함수 포인터 바인딩, 소켓 옵션)
+### 1-4. 네트워크 (epoll)
+> IOCP는 "I/O가 **끝났다**"를 알려 주고(Proactor), epoll은 "지금 I/O를 **할 수 있다**"를 알려 준다(Reactor). 그래서 `recv`/`send`를 워커 스레드가 직접 호출하고, 다 못 보낸 데이터도 직접 관리한다.
+- [ ] `SocketUtils` (`socket`, 논블로킹 `O_NONBLOCK`, `SO_REUSEADDR`, `SO_LINGER`, `TCP_NODELAY`, `SIGPIPE` 방지 `MSG_NOSIGNAL`)
 - [ ] `NetAddress`
-- [ ] `IocpCore` / `IocpObject` / `IocpEvent`(Connect, Disconnect, Accept, Recv, Send)
-- [ ] 🔧 `IocpCore::Dispatch`: GQCS 실패 + overlapped == nullptr 일 때 크래시 방지
-- [ ] `Listener` (AcceptEx 미리 N개 등록)
-- [ ] `Session` (Connect / Disconnect / Recv / Send, `owner` shared_ptr로 I/O 중 생명주기 보장)
-- [ ] `Service` / `ServerService` / `ClientService`
+- [ ] `EpollCore` / `EpollObject` (등록·변경·해제, `epoll_wait` Dispatch, 종료 신호용 `eventfd`)
+- [ ] 여러 워커가 한 세션을 동시에 처리하지 않게 하는 방식 결정 (`EPOLLONESHOT` 또는 워커별 epoll)
+- [ ] `Listener` (`accept4`를 `EAGAIN`까지 반복, 🔧 fd 고갈 `EMFILE` 처리)
+- [ ] `Session` (Connect / Disconnect / Recv / Send, 이벤트 처리 중 생명주기 보장, 🔧 닫힌 fd 번호가 재사용될 때의 오인 방지)
+- [ ] `Service` / `ServerService` / `ClientService` (ClientService는 DummyClient용)
 - [ ] 테스트: **Echo 서버** + DummyClient 1개 → 문자열 왕복
 
 ### 1-5. 버퍼 & 패킷 조립
 - [ ] `RecvBuffer` (read/write 커서, Clean 시 앞으로 당기기)
 - [ ] `SendBuffer` / `SendBufferChunk` / `SendBufferManager` (TLS Chunk)
-- [ ] Session Send 큐 + Scatter-Gather `WSASend`
+- [ ] Session Send 큐 + Scatter-Gather `sendmsg`, 🔧 일부만 전송된 경우 `EPOLLOUT`으로 이어 보내기
 - [ ] `PacketSession` (`[size 2][id 2][payload]`)
 - [ ] 🔧 패킷 헤더 검증: `size < sizeof(PacketHeader)` 또는 `size > MAX_PACKET_SIZE` → Disconnect (**size=0 무한루프 방지**)
 - [ ] `BufferReader` / `BufferWriter`
@@ -195,10 +238,10 @@ Phase 9  포트폴리오 정리
 
 ## Phase 2. 패킷 파이프라인 (Protobuf + PacketGenerator)
 
-- [ ] `Common/Protobuf/bin`에 protoc.exe, `Enum.proto`, `Struct.proto`, `Protocol.proto` 구성
+- [ ] `Common/Protobuf`에 `Enum.proto`, `Struct.proto`, `Protocol.proto` 구성
 - [ ] `Tools/PacketGenerator` 작성 (ProtoParser.py + Jinja2 템플릿 → `ClientPacketHandler.h` / `ServerPacketHandler.h`)
-- [ ] PyInstaller로 `GenPackets.exe` 생성
-- [ ] `GenPackets.bat` → GameServer Pre-Build 이벤트로 등록 (Client 쪽 복사 경로도 추가)
+- [ ] Protobuf 준비: Client의 Windows lib이 3.17.2이므로 서버도 3.17.2로 맞출지, 배포판 패키지를 쓸지 결정 (생성 코드는 각 OS의 protoc 버전과 맞아야 한다)
+- [ ] `GenPackets.sh` → CMake `add_custom_command`로 빌드 전에 실행. Windows Client용 생성 방법도 정한다
 - [ ] 🔧 핸들러 테이블 `id` 범위 검사 (`GPacketHandler[UINT16_MAX]` 경계 초과 방지)
 - [ ] 🔧 핸들러가 false 반환 시 로그 + Disconnect 정책 결정
 
@@ -300,7 +343,7 @@ ClientA            GameServer(Room)            ClientB(기존 유저)
 ### 클라이언트 스레드 모델
 
 ```
-[IOCP 스레드 1~2개]  ServerSession::OnRecvPacket
+[네트워크 스레드 1개]  ServerSession::OnRecvPacket
         │  (엔진 객체 직접 접근 금지)
         ▼
    PacketQueue (Lock 보호, 또는 SPSC)
@@ -309,9 +352,10 @@ ClientA            GameServer(Room)            ClientB(기존 유저)
                     → Spawn / Move / Despawn → Level / Actor 조작
 ```
 
-- [ ] Content(또는 별도 `Network` 모듈)에 ServerCore.lib + libprotobuf 링크
-- [ ] 🔧 OogieEngine Debug pch의 `#define new new(_NORMAL_BLOCK, ...)` ↔ ServerCore placement new 충돌 해결 (include 순서 / 네트워크 코드 pch 분리)
-- [ ] `NetworkManager` : ClientService 생성, IOCP 스레드 기동, 패킷 큐, 메인 스레드 `Tick()`
+- [ ] Client에 Winsock 기반 `Network` 모듈 추가 + libprotobuf 링크 (ServerCore는 Linux 전용이라 링크하지 않는다)
+- [ ] Windows PC → Ubuntu 서버 접속 확인 (서버 IP, 방화벽 `ufw` 포트 열기)
+- [ ] 🔧 OogieEngine Debug pch의 `#define new new(_NORMAL_BLOCK, ...)` ↔ protobuf 헤더의 placement new 충돌 확인 (include 순서 / 네트워크 코드 pch 분리)
+- [ ] `NetworkManager` : 서버 접속, 네트워크 스레드 기동, 패킷 큐, 메인 스레드 `Tick()`
 - [ ] `ServerSession : PacketSession` (OnConnected에서 C_LOGIN)
 - [ ] 엔진 루프에 `NetworkManager::Tick()` 호출 지점 추가 (World::OnTick 직전) — IStartup 확장 또는 Level::Tick 활용
 - [ ] `ServerPacketHandler` 구현
@@ -343,7 +387,7 @@ ClientA            GameServer(Room)            ClientB(기존 유저)
 
 - [ ] DummyClient: 봇 수 / 이동 주기 / 실행 시간을 인자로 받기
 - [ ] 측정: 접속자 수별 CPU, 메모리, 초당 패킷 처리량, Room Job 처리 지연
-- [ ] 병목 분석 (Visual Studio Profiler / Concurrency Visualizer)
+- [ ] 병목 분석 (`perf`, FlameGraph, `strace -c`)
 - [ ] 개선 예: Room Update에서 이동 패킷을 틱 단위로 **모아서(Batching)** 브로드캐스트
 - [ ] 결과를 표/그래프로 기록 (README에 활용)
 
@@ -354,10 +398,11 @@ ClientA            GameServer(Room)            ClientB(기존 유저)
 ## Phase 8. 확장
 
 - [ ] 🔧 Graceful Shutdown (`Service::CloseService`, 워커 종료 플래그, 세션 정리)
-- [ ] 🔧 Session 풀링 (`TF_REUSE_SOCKET` 실제 활용)
+- [ ] 🔧 Session 객체 풀링
 - [ ] 로그 시스템 (레벨별, 비동기 파일 출력)
 - [ ] 멀티 Room / Zone (Room 별 JobQueue → 자연스러운 병렬화)
 - [ ] **AOI(시야) 그리드**: 셀 단위로 Spawn/Despawn/Move 브로드캐스트 범위 제한 → 접속자 증가 대비
+- [ ] **io_uring 실험**: epoll 버전과 처리량, 시스템 콜 수 비교
 - [ ] **UDP 실험**: 이동 패킷만 UDP로 전송 (시퀀스 번호, 오래된 패킷 폐기), TCP와 비교 측정
 - [ ] (먼 미래) DB 연동, 로그인 서버 분리
 
@@ -366,10 +411,18 @@ ClientA            GameServer(Room)            ClientB(기존 유저)
 ## Phase 9. 포트폴리오 정리
 
 - [ ] 아키텍처 다이어그램 (스레드 모델, JobQueue, 패킷 흐름)
-- [ ] 강의 코드 대비 **개선한 점** 정리 (🔧 항목들: 헤더 검증, 순환참조 제거, IOCP 에러 처리, Stomp 분리 등)
+- [ ] 강의 코드 대비 **개선한 점** 정리 (🔧 항목들: 헤더 검증, 순환참조 제거, Stomp 분리 등) + **Windows → Linux 이식기** (Stomp 가드 페이지, lock-free 스택, IOCP → epoll)
+- [ ] 아래 "포트폴리오 실험 목록"의 결과를 표와 그래프로 정리
 - [ ] 부하 테스트 결과 수치
 - [ ] 2~3인 동시 접속 데모 영상
 - [ ] 트러블슈팅 기록 (데드락, 크래시, 동기화 이슈를 어떻게 찾고 고쳤는지)
+
+### 포트폴리오 실험 목록 (소재가 나올 때마다 추가)
+
+| 실험 | 답하려는 질문 | 하는 때 | 상태 |
+|---|---|---|---|
+| `StompAllocator` 가드 페이지 전후 | OS를 옮기면 메모리 검사 도구가 그대로 동작하는가? | Phase L Step L-2 | ✅ 측정 완료: 오버플로 검출 1/100 → 100/100, 누수 1000페이지 → 0. 고치기 전에도 기존 테스트는 전부 통과했다 |
+| 일반 할당 vs `MemoryPool` | 직접 만든 풀은 언제 유리하고 언제 불리한가? | Phase L Step L-3 | 계획됨. lock-free로 바꾸기 전에 Mutex 버전부터 측정 |
 
 ---
 

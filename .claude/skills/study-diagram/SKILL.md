@@ -78,11 +78,11 @@ description: 학습 개념을 동적으로 시각화하는 단일 HTML 다이어
        print(t, s.count("<" + t), s.count("</" + t + ">"))
    EOF
    ```
-2. **렌더링 확인**: headless Edge로 라이트 모드 스크린샷을 찍어 `Read`로 직접 본다. 넓은 화면(1000px)과 좁은 화면(500px) 두 장. (headless Edge는 창 폭이 약 500px보다 작아지지 않는다. 400으로 찍으면 레이아웃은 500 기준인데 그림만 잘려서 오른쪽이 넘친 것처럼 보인다)
+2. **렌더링 확인**: headless Chrome로 라이트 모드 스크린샷을 찍어 `Read`로 직접 본다. 넓은 화면(1000px)과 좁은 화면(500px) 두 장. (headless Chrome는 창 폭이 약 500px보다 작아지지 않는다. 400으로 찍으면 레이아웃은 500 기준인데 그림만 잘려서 오른쪽이 넘친 것처럼 보인다)
    ```bash
-   E="/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
-   "$E" --headless=new --disable-gpu --window-size=1000,2400 --screenshot="<스크래치패드>/d_wide.png" "file:///C:/Project/OogieEngine-Multi/Docs/Diagrams/<파일>.html"
-   "$E" --headless=new --disable-gpu --window-size=500,2400 --screenshot="<스크래치패드>/d_narrow.png" "file:///C:/Project/OogieEngine-Multi/Docs/Diagrams/<파일>.html"
+   E=google-chrome
+   "$E" --headless=new --disable-gpu --window-size=1000,2400 --screenshot="<스크래치패드>/d_wide.png" "file://$PWD/Docs/Diagrams/<파일>.html"
+   "$E" --headless=new --disable-gpu --window-size=500,2400 --screenshot="<스크래치패드>/d_narrow.png" "file://$PWD/Docs/Diagrams/<파일>.html"
    ```
    보는 것: 글자가 세로로 한 글자씩 쪼개지지 않는지(폭 0인 요소), 칸이 겹치거나 잘리지 않는지, 색 의미가 맞는지, 첫 화면 상태가 의도대로인지
    - ⚠️ 실제로 겪은 함정 (`Phase1-3_Memory.html`, 2026-11-12 수정)
@@ -98,5 +98,5 @@ description: 학습 개념을 동적으로 시각화하는 단일 HTML 다이어
 - 학습 정리 문서의 해당 Step(또는 Phase 맨 위)에 한 줄을 넣는다:
   `> 🗺️ 인터랙티브 다이어그램: Docs/Diagrams/<파일>.html — <무엇을 볼 수 있는지 한 줄>`
 - Notion에는 Phase가 끝날 때 `notion-sync` 스킬이 해당 Phase 페이지에 embed로 올린다 (이미 올린 다이어그램을 고쳤다면 그때 다시 올린다).
-- 다이어그램을 만들거나 고친 것은 사용자에게 알린다: 파일 경로, 볼 수 있는 내용, 브라우저에서 여는 방법(탐색기에서 더블클릭).
+- 다이어그램을 만들거나 고친 것은 사용자에게 알린다: 파일 경로, 볼 수 있는 내용, 브라우저에서 여는 방법(파일 관리자에서 더블클릭).
 - 커밋은 사용자가 요청할 때만 한다 (`docs: ...`).

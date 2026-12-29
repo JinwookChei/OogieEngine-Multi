@@ -1,6 +1,7 @@
 # Setup — 새 PC에서 이어서 작업하기
 
 > git으로 옮겨지지 않는 것들을 새 PC(또는 오랜만에 쓰는 PC)에서 다시 준비하는 체크리스트.
+> **Server는 Ubuntu, Client는 Windows**에서 작업한다. 그 PC에서 할 작업에 맞는 항목만 준비한다.
 > **처음 한 번**은 전부, **이후에는 "매번 할 일"만** 하면 된다.
 
 ---
@@ -35,38 +36,33 @@ git switch <작업 중인 브랜치>     # Plan.md 맨 위 "📍 현재 진행 �
 | 대상 | 넣을 위치 | 비고 |
 |---|---|---|
 | 강의 소스 | `MMOServer_example/` | 유료 강의 코드 → **절대 커밋 금지** (`.gitignore`로 제외됨) |
-| Protobuf lib | `Server/Libraries/Libs/Protobuf/Debug/libprotobufd.lib`<br>`Server/Libraries/Libs/Protobuf/Release/libprotobuf.lib` | 강의 소스의 `Libraries/Libs/Protobuf/`에서 복사. Debug lib이 100MB 이상이라 GitHub에 올릴 수 없음 |
-| FBX SDK 2020.3.11 | `C:\Program Files\Autodesk\FBX\FBX SDK\2020.3.11` | OogieEngine(Client) 빌드용. 설치 방법은 `README.md` 참고 |
+| FBX SDK 2020.3.11 | `C:\Program Files\Autodesk\FBX\FBX SDK\2020.3.11` | Windows, Client 빌드용. 설치 방법은 `README.md` 참고 |
 
-> Protobuf 헤더(`Server/Libraries/Include/`)는 git에 포함되어 있으므로 복사할 필요 없다.
+> Protobuf는 Phase 2에서 준비한다. 기존 Windows용 lib(`libprotobuf.lib`)은 Linux 서버에서 쓸 수 없고, Windows Client를 연결할 때(Phase 5) 쓴다.
 
-### 3. 도구 설치
+### 3. Ubuntu (Server)
+Ubuntu 22.04, g++ 11.3, CMake 3.22에서 확인했다.
+```bash
+sudo apt install build-essential cmake gdb
+```
+빌드와 실행 (저장소 루트에서):
+```bash
+cmake -S Server -B Server/Build/Debug -DCMAKE_BUILD_TYPE=Debug
+cmake --build Server/Build/Debug -j
+./Server/Build/Debug/GameServer
+```
+- [ ] Debug 빌드 후 실행 → `FAIL` 없이 `GameServer End`까지 출력 (일부 `SKIP`은 정상)
+- [ ] `Debug`를 `Release`로 바꿔 한 번 더 → 모두 `OK`
+- [ ] VS Code를 쓰면 확장 `C/C++`, `CMake Tools` 설치
+
+### 4. Windows (Client)
 - [ ] Visual Studio 2022 + "C++를 사용한 데스크톱 개발" 워크로드
-- [ ] Python 3 + 패키지: `pip install jinja2 pyinstaller` (PacketGenerator용, Phase 2부터 사용)
-- [ ] Claude Code
-
-### 4. Visual Studio 로컬 설정 (`*.user` / `.vs/`에 저장되어 git에 없음)
-
-#### Server (`Server/Server.sln`)
-- [ ] 상단 구성이 **`Debug | x64`** 인지 확인
-- [ ] **여러 시작 프로젝트 설정** (`Server.slnLaunch.user`에 저장되어 git에서 제외됨)
-  1. 솔루션 우클릭 → **시작 프로젝트 설정**
-  2. **여러 시작 프로젝트** 선택
-  3. `GameServer` → **시작**, `DummyClient` → **시작** (GameServer가 위로 오도록 순서 조정)
-  4. `ServerCore` → 없음
-
-#### Client (`Client/OogieEngine.sln`)
-- [ ] **`Content`** 를 시작 프로젝트로 설정 (우클릭 → 시작 프로젝트로 설정)
+- [ ] `Client/OogieEngine.sln`에서 **`Content`** 를 시작 프로젝트로 설정
 - [ ] 첫 빌드 때 NuGet(DirectXTex)이 자동 복원되는지 확인 (인터넷 필요)
+- [ ] `Debug | x64` 빌드 후 Content 실행
 
-### 5. 빌드 확인
-- [ ] `Server.sln` → `Debug | x64` 솔루션 빌드 성공
-- [ ] `Server.sln` → `Release | x64` 솔루션 빌드 성공
-- [ ] F5 → GameServer / DummyClient 콘솔 2개가 뜬다
-- [ ] `OogieEngine.sln` → `Debug | x64` 빌드 후 Content 실행
-
-> 빌드가 **lib을 찾지 못해서** 실패하면 → 2번(Protobuf lib 복사) 먼저 확인.
-> ServerCore.lib은 빌드할 때 자동 생성되므로 복사할 필요 없다.
+### 5. 공통
+- [ ] Claude Code
 
 ### 6. Claude Code로 이어가기
 저장소 루트에서 `claude`를 실행한 뒤 다음처럼 시작한다.
@@ -84,10 +80,9 @@ CLAUDE.md, Plan.md, Setup.md 읽고 이어서 진행하자
 | 항목 | 이유 | 새 PC에서 |
 |---|---|---|
 | `MMOServer_example/` | 유료 강의 저작권 | 직접 복사 |
-| `Server/Libraries/Libs/Protobuf/` | 용량 (100MB 초과) | 직접 복사 |
-| `Server/Libraries/Libs/ServerCore/` | 빌드 결과물 | 빌드하면 생성 |
-| `Server/Binary/` | 빌드 결과물 | 빌드하면 생성 |
-| `*.pb.h`, `*.pb.cc`, `*PacketHandler.h` | 자동 생성 코드 | 빌드(Pre-Build)하면 생성 |
+| `Server/Libraries/Libs/Protobuf/` | 용량 (100MB 초과) | Windows Client 연결(Phase 5) 때 직접 복사 |
+| `Server/Build/` | 빌드 결과물 | 빌드하면 생성 |
+| `*.pb.h`, `*.pb.cc`, `*PacketHandler.h` | 자동 생성 코드 | 빌드하면 생성 (Phase 2부터) |
 | `*.user`, `*.slnLaunch.user`, `.vs/` | VS 개인 설정 | 4번 다시 설정 |
 | Claude 대화 기록 / 메모리 | PC 로컬 저장 | CLAUDE.md + Plan.md로 대체 |
 
