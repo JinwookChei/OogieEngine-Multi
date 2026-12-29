@@ -1,7 +1,7 @@
 ﻿#include "pch.h"
 #include "MemoryPool.h"
 #include "Memory.h"
-#include <malloc.h>      // _aligned_malloc, _aligned_free
+#include <cstdlib>       // std::aligned_alloc, std::free
 
 Memory::Memory()
 {
@@ -38,7 +38,10 @@ void* Memory::Allocate(Int32 size)
 	if (blockSize > MAX_ALLOC_SIZE)
 	{
 		// 데이터 주소의 16바이트 정렬을 지키려고 같은 정렬로 받는다
-		pHeader = static_cast<MemoryHeader*>(::_aligned_malloc(blockSize, SLIST_ALIGNMENT));
+		// aligned_alloc은 크기가 정렬의 배수여야 하므로 올려서 요청한다 (USize로 계산해 Int32를 넘지 않는다)
+		const USize alignment = SLIST_ALIGNMENT;
+		const USize requestSize = (blockSize + alignment - 1) / alignment * alignment;
+		pHeader = static_cast<MemoryHeader*>(std::aligned_alloc(alignment, requestSize));
 		ASSERT_CRASH(pHeader != nullptr);
 	}
 	else
@@ -60,8 +63,8 @@ void Memory::Release(void* pPtr)
 	// Allocate와 같은 기준으로 경로를 고른다. 할당한 곳으로 돌려줘야 한다
 	if (blockSize > MAX_ALLOC_SIZE)
 	{
-		// _aligned_malloc이 준 주소는 데이터가 아니라 헤더 주소다
-		::_aligned_free(pHeader);
+		// aligned_alloc이 준 주소는 데이터가 아니라 헤더 주소다
+		std::free(pHeader);
 	}
 	else
 	{

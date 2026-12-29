@@ -1,14 +1,10 @@
 ﻿#include "pch.h"
-#include <Windows.h>
 #include "ThreadManager.h"
 #include "Test.h"
 
 
 int main(int argc, char* argv[])
 {
-	// exe의 문자열은 UTF-8(/utf-8)이므로 콘솔도 UTF-8로 해석하게 맞춘다 (기본값 CP949면 한글이 깨진다)
-	::SetConsoleOutputCP(CP_UTF8);
-
 	CoreGlobal coreGlobal;
 	std::cout << "GameServer Start" << std::endl;
 
@@ -21,6 +17,8 @@ int main(int argc, char* argv[])
 
 	XnewXdelete();
 	StompAllocFree();
+	StompNoLeak();
+	StompGuardPage();
 	MemoryHeaderAttachDetach();
 	MemoryPoolReuse();
 	MemoryPoolConcurrent();

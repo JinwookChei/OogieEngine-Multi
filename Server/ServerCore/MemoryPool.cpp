@@ -1,19 +1,22 @@
 ﻿#include "pch.h"
 #include "MemoryPool.h"
-#include <malloc.h>      // _aligned_malloc, _aligned_free
+#include <cstdlib>       // std::aligned_alloc, std::free
 
 MemoryPool::MemoryPool(Int32 allocSize) : allocSize_(allocSize)
 {
 	// 블록 안에 최소한 헤더는 들어가야 한다
 	ASSERT_CRASH(allocSize >= static_cast<Int32>(sizeof(MemoryHeader)));
-	::InitializeSListHead(&header_);
 }
 
 MemoryPool::~MemoryPool()
 {
 	// 풀에서 쉬고 있는 블록만 해제한다 (사용 중인 블록은 Push되기 전까지 풀이 알 수 없다)
-	while (MemoryHeader* pMemory = static_cast<MemoryHeader*>(::InterlockedPopEntrySList(&header_)))
-		::_aligned_free(pMemory);
+	while (pTop_ != nullptr)
+	{
+		MemoryHeader* pMemory = static_cast<MemoryHeader*>(pTop_);
+		pTop_ = pTop_->pNext_;
+		std::free(pMemory);
+	}
 }
 
 void MemoryPool::Push(MemoryHeader* pPtr)
@@ -24,7 +27,11 @@ void MemoryPool::Push(MemoryHeader* pPtr)
 	// "풀 안에 있음" 표시
 	pPtr->allocSize_ = 0;
 
-	::InterlockedPushEntrySList(&header_, static_cast<PSLIST_ENTRY>(pPtr));
+	{
+		LockGuard guard(lock_);
+		pPtr->pNext_ = pTop_;
+		pTop_ = pPtr;
+	}
 
 	useCount_.fetch_sub(1);
 	reserveCount_.fetch_add(1);
@@ -32,12 +39,22 @@ void MemoryPool::Push(MemoryHeader* pPtr)
 
 MemoryHeader* MemoryPool::Pop()
 {
-	MemoryHeader* pMemory = static_cast<MemoryHeader*>(::InterlockedPopEntrySList(&header_));
+	MemoryHeader* pMemory = nullptr;
+	{
+		LockGuard guard(lock_);
+		if (pTop_ != nullptr)
+		{
+			pMemory = static_cast<MemoryHeader*>(pTop_);
+			pTop_ = pTop_->pNext_;
+		}
+	}
 
 	if (pMemory == nullptr)
 	{
-		// 풀이 비었으면 새로 만든다. SLIST 노드가 되므로 16바이트 정렬로 받는다
-		pMemory = static_cast<MemoryHeader*>(::_aligned_malloc(allocSize_, SLIST_ALIGNMENT));
+		// 풀이 비었으면 새로 만든다. aligned_alloc은 크기가 정렬의 배수여야 하므로 올려서 요청한다
+		const USize alignment = SLIST_ALIGNMENT;
+		const USize requestSize = (allocSize_ + alignment - 1) / alignment * alignment;
+		pMemory = static_cast<MemoryHeader*>(std::aligned_alloc(alignment, requestSize));
 		ASSERT_CRASH(pMemory != nullptr);
 	}
 	else

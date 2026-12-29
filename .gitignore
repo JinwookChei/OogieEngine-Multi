@@ -35,7 +35,9 @@ x86/
 *.lastbuildstate
 
 # ---------- Server ----------
-# 실행 파일 출력 폴더
+# CMake 빌드 폴더
+Server/Build/
+# 실행 파일 출력 폴더 (이전 Visual Studio 구성)
 Server/Binary/
 # ServerCore.lib 출력 + Protobuf lib (Debug lib이 100MB 이상이라 GitHub 제한 초과 → PC마다 따로 준비)
 Server/Libraries/Libs/

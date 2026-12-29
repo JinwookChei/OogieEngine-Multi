@@ -48,3 +48,9 @@ using LockGuard = std::lock_guard<std::mutex>;
 */
 #define USING_SHARED_PTR(name)  using name##Ref = std::shared_ptr<class name>;
 // 실제 별칭(IocpCoreRef, SessionRef ...)은 해당 클래스를 만들 때 여기에 추가한다.
+
+
+/*
+	[상수 타입]
+*/
+constexpr Int32 SIZE_4KB = 0x1000;

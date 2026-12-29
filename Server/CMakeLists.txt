@@ -1,0 +1,42 @@
+cmake_minimum_required(VERSION 3.16)
+project(OogieEngineServer LANGUAGES CXX)
+
+# 구성(Debug/Release)을 지정하지 않으면 Debug로 빌드한다
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Debug CACHE STRING "Debug or Release" FORCE)
+endif()
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)      # VS Code / clangd 자동 완성용
+
+find_package(Threads REQUIRED)
+
+# ---------- ServerCore (정적 라이브러리) ----------
+# 새 .cpp를 만들면 아래 목록에 추가한다
+add_library(ServerCore STATIC
+    ServerCore/Allocator.cpp
+    ServerCore/CoreGlobal.cpp
+    ServerCore/CoreTLS.cpp
+    ServerCore/DeadLockProfiler.cpp
+    ServerCore/Lock.cpp
+    ServerCore/Memory.cpp
+    ServerCore/MemoryPool.cpp
+    ServerCore/ObjectPool.cpp
+    ServerCore/ThreadManager.cpp
+    ServerCore/Types.cpp
+)
+# PUBLIC: ServerCore를 링크하는 실행 파일에도 같은 설정이 전달된다
+target_include_directories(ServerCore PUBLIC ServerCore)
+target_link_libraries(ServerCore PUBLIC Threads::Threads)
+target_compile_options(ServerCore PUBLIC -Wall -Wextra)
+# 코드가 쓰는 _DEBUG는 MSVC가 정해 주던 이름이라 Debug 구성에서 직접 정의한다
+target_compile_definitions(ServerCore PUBLIC $<$<CONFIG:Debug>:_DEBUG>)
+
+# ---------- 실행 파일 ----------
+add_executable(GameServer GameServer/GameServer.cpp GameServer/Test.cpp)
+target_link_libraries(GameServer PRIVATE ServerCore)
+
+add_executable(DummyClient DummyClient/DummyClient.cpp)
+target_link_libraries(DummyClient PRIVATE ServerCore)

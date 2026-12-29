@@ -2,6 +2,10 @@
 #include <thread>
 #include <vector>
 #include <map>
+#include <fstream>
+#include <csignal>        // signal, SIGSEGV
+#include <unistd.h>       // fork, _exit
+#include <sys/wait.h>     // waitpid
 #include "ThreadManager.h"
 #include "Lock.h"
 #include "Memory.h"
@@ -352,7 +356,7 @@ void StompAllocFree()
 		// 2) 페이지 끝에 붙었는지: 데이터 끝(올림한 크기 기준)이 페이지 경계와 일치
 		const bool atPageEnd = ((address + alignedSize) % PAGE == 0);
 
-		// 3) 받은 메모리 전체를 쓰고 다시 읽는다 (커밋이 안 된 바이트가 있으면 여기서 크래시)
+		// 3) 받은 메모리 전체를 쓰고 다시 읽는다 (접근할 수 없는 바이트가 있으면 여기서 크래시)
 		Int8* pBytes = static_cast<Int8*>(pPtr);
 		for (Int32 i = 0; i < size; ++i)
 			pBytes[i] = static_cast<Int8>(i);
@@ -364,7 +368,7 @@ void StompAllocFree()
 				dataOk = false;
 		}
 
-		// 4) 해제: VirtualFree가 실패하면 Release 안의 ASSERT_CRASH에서 멈춘다
+		// 4) 해제: munmap이 실패하면 Release 안의 ASSERT_CRASH에서 멈춘다
 		StompAllocator::Release(pPtr);
 
 		if (aligned == false || atPageEnd == false || dataOk == false)
@@ -381,6 +385,109 @@ void StompAllocFree()
 	std::cout << "[StompAllocFree] OK" << std::endl;
 }
 
+// 이 프로세스가 받은 가상 메모리 전체 크기 (페이지 수). 읽지 못하면 0
+static Int64 GetVirtualPageCount()
+{
+	std::ifstream file("/proc/self/statm");
+	Int64 pageCount = 0;
+	file >> pageCount;
+	return pageCount;
+}
+
+void StompNoLeak()
+{
+	constexpr Int32 SIZE = 5000;            // 데이터만 2페이지
+	constexpr Int32 REPEAT_COUNT = 1000;
+	constexpr Int64 ALLOWED_PAGES = 100;    // 다른 할당 때문에 조금 늘어나는 것은 허용한다
+
+	const Int64 before = GetVirtualPageCount();
+
+	for (Int32 i = 0; i < REPEAT_COUNT; ++i)
+	{
+		void* pPtr = StompAllocator::Alloc(SIZE);
+		StompAllocator::Release(pPtr);
+	}
+
+	const Int64 after = GetVirtualPageCount();
+
+	// 한 번에 1페이지만 새도 1000페이지가 늘어난다
+	const Int64 leaked = after - before;
+	if (before == 0 || leaked > ALLOWED_PAGES)
+	{
+		std::cout << "[StompNoLeak] FAIL : before " << before << ", after " << after << " (늘어난 페이지 " << leaked << ")" << std::endl;
+		return;
+	}
+
+	std::cout << "[StompNoLeak] OK" << std::endl;
+}
+
+// 자식 프로세스에서 pAddress에 1바이트를 쓴다. SIGSEGV가 나면 true
+// 부모는 크래시의 영향을 받지 않으므로 여러 주소를 이어서 검사할 수 있다
+static bool IsWriteBlocked(Int8* pAddress)
+{
+	constexpr int EXIT_WRITTEN = 0;      // 쓰기가 성공함
+	constexpr int EXIT_BLOCKED = 42;     // SIGSEGV로 막힘
+
+	const pid_t pid = ::fork();
+	ASSERT_CRASH(pid >= 0);
+
+	if (pid == 0)
+	{
+		// 자식: 크래시 덤프를 남기지 않도록 SIGSEGV를 받으면 정해 둔 코드로 끝낸다
+		::signal(SIGSEGV, [](int) { ::_exit(EXIT_BLOCKED); });
+
+		// volatile: 컴파일러가 쓰기를 지우지 못하게 한다
+		*static_cast<volatile Int8*>(pAddress) = 1;
+		::_exit(EXIT_WRITTEN);
+	}
+
+	// 부모: 자식이 끝날 때까지 기다린다
+	int status = 0;
+	const pid_t waited = ::waitpid(pid, &status, 0);
+	ASSERT_CRASH(waited == pid);
+
+	return WIFEXITED(status) && WEXITSTATUS(status) == EXIT_BLOCKED;
+}
+
+void StompGuardPage()
+{
+	constexpr Int32 COUNT = 100;
+
+	// 16의 배수만 쓴다. 정렬 여분이 없어서 [size]가 바로 가드 페이지다
+	// 16: 작은 객체 / 4096: 딱 1페이지 / 5008: 2페이지에 걸침
+	const Int32 sizes[] = { 16, 4096, 5008 };
+
+	for (Int32 size : sizes)
+	{
+		// 모두 살려 둔 채로 검사한다. 하나만 할당하면 옆이 우연히 비어 있어 가드가 없어도 통과할 수 있다
+		std::vector<Int8*> blocks;
+		for (Int32 i = 0; i < COUNT; ++i)
+			blocks.push_back(static_cast<Int8*>(StompAllocator::Alloc(size)));
+
+		Int32 overflowBlocked = 0;    // 1바이트 넘친 쓰기가 막힌 수 (COUNT여야 정상)
+		Int32 validBlocked = 0;       // 마지막 바이트에 쓴 것까지 막힌 수 (0이어야 정상)
+		for (Int8* pBlock : blocks)
+		{
+			if (IsWriteBlocked(pBlock + size))
+				++overflowBlocked;
+			if (IsWriteBlocked(pBlock + size - 1))
+				++validBlocked;
+		}
+
+		for (Int8* pBlock : blocks)
+			StompAllocator::Release(pBlock);
+
+		if (overflowBlocked != COUNT || validBlocked != 0)
+		{
+			std::cout << "[StompGuardPage] FAIL : size " << size << " (오버플로 검출 " << overflowBlocked << "/" << COUNT
+				<< ", 정상 쓰기가 막힘 " << validBlocked << ")" << std::endl;
+			return;
+		}
+	}
+
+	std::cout << "[StompGuardPage] OK" << std::endl;
+}
+
 
 /*
 	[크래시 테스트] 한 번에 하나만 호출한다
@@ -390,7 +497,7 @@ void CrashStompUseAfterFree()
 	MemoryTestKnight* pKnight = xnew<MemoryTestKnight>(100, 10);
 	xdelete(pKnight);
 
-	// 해제된 객체에 쓴다 → Debug(StompAllocator): 페이지가 OS에 반납되어 이 줄에서 Access Violation
+	// 해제된 객체에 쓴다 → Debug(StompAllocator): 페이지가 OS에 반납되어 이 줄에서 SIGSEGV
 	pKnight->hp_ = 50;
 
 	std::cout << "[CrashStompUseAfterFree] FAIL : 크래시가 나지 않았다 (Release는 PoolAllocator라 정상)" << std::endl;
@@ -405,7 +512,7 @@ void CrashStompOverflow()
 	Int8* pBytes = static_cast<Int8*>(StompAllocator::Alloc(SIZE));
 
 	pBytes[SIZE - 1] = 1;   // 마지막 바이트: 정상
-	pBytes[SIZE] = 1;       // 한 바이트 넘어감 → 할당되지 않은 주소 → 이 줄에서 Access Violation
+	pBytes[SIZE] = 1;       // 한 바이트 넘어감 → 가드 페이지 → 이 줄에서 SIGSEGV
 
 	std::cout << "[CrashStompOverflow] FAIL : 크래시가 나지 않았다" << std::endl;
 	StompAllocator::Release(pBytes);

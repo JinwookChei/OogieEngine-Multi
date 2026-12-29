@@ -16,7 +16,7 @@
 
 				[ObjectPoolBase를 따로 둔 이유]
 				템플릿은 헤더에 전부 있어야 해서, ObjectPool<Type>이 MemoryPool을 직접 다루면
-				MemoryPool.h(Windows.h)가 이 헤더를 include하는 모든 곳(GameServer, 클라이언트 엔진)으로 퍼진다.
+				MemoryPool.h(풀 내부 구조)가 이 헤더를 include하는 모든 곳(GameServer, 클라이언트 엔진)으로 퍼진다.
 				그래서 템플릿이 아닌 ObjectPoolBase가 .cpp 안에서만 MemoryPool을 다루고,
 				헤더에는 전방 선언과 포인터(pPool_)만 남긴다.
 
