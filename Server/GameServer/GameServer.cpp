@@ -1,6 +1,8 @@
 ﻿#include "pch.h"
+#include <string>
 #include "ThreadManager.h"
 #include "Test.h"
+#include "Benchmark.h"
 
 
 int main(int argc, char* argv[])
@@ -37,6 +39,15 @@ int main(int argc, char* argv[])
 	ObjectPoolPopPush();
 	ObjectPoolConcurrent();
 	ObjectPoolMakeShared();
+
+	// 벤치마크는 10초쯤 걸리므로 "./GameServer bench"로 실행했을 때만 잰다 (Release에서만 측정)
+	if (argc > 1 && std::string(argv[1]) == "bench")
+	{
+		BenchMallocSingle();
+		BenchPoolSingle();
+		BenchMallocMulti();
+		BenchPoolMulti();
+	}
 
 	// 크래시 테스트: 하나씩 주석을 풀고 실행 → 크래시 확인 후 다시 주석 처리
 	// CrashInvalidUnlockOrder();

@@ -47,9 +47,11 @@ target_compile_definitions(ServerCore PUBLIC $<$<CONFIG:Debug>:_DEBUG>)
 # pch.h는 프로젝트마다 있다. 자기 폴더가 ServerCore의 폴더보다 먼저 검색되어 자기 pch.h를 쓴다
 add_executable(GameServer
     GameServer/GameServer.cpp
+    GameServer/Benchmark/Benchmark.cpp
     GameServer/Test/Test.cpp
 )
 target_include_directories(GameServer PRIVATE
+    GameServer/Benchmark
     GameServer/PCH
     GameServer/Test
 )
