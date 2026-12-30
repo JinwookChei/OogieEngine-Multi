@@ -4,6 +4,8 @@
 
 > 🗺️ 인터랙티브 다이어그램: Docs/Diagrams/PhaseL_VirtualAlloc_vs_mmap.html — 두 OS의 할당 위치와 가드 페이지가 있을 때와 없을 때의 차이
 
+> 🗺️ 인터랙티브 다이어그램: Docs/Diagrams/PhaseL_ABA.html — ABA 문제의 순서, MemoryPool에서 생기는 사고 두 가지, 순번 태그가 막는 과정
+
 | Step | 파일 | 한 줄 요약 | 상태 |
 |---|---|---|---|
 | L-1 | `Server/CMakeLists.txt` 외 | CMake 구성, Windows 전용 코드 1:1 치환 | ✅ |

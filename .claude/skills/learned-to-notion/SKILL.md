@@ -64,7 +64,7 @@ python3 .claude/skills/learned-to-notion/check.py Docs/Diagrams/<파일>.html <�
 5. 만든 페이지와 메인 페이지를 fetch해서 embed가 들어갔는지, 페이지가 섹션 안에 있는지 확인한다.
 
 **주의**
-- HTML은 `<embed>`로만 넣는다. 이미 올린 embed는 바꿀 수 없으므로, 그림을 고쳤으면 새 embed를 추가하고 옛것을 지워 달라고 사용자에게 알린다.
+- HTML은 `<embed>`로만 넣는다. 그림을 고쳤으면 새로 업로드한 뒤 `update_content`로 옛 `<embed>` 줄을 새 `<embed source="file-upload://<id>" />`로 바꾼다 (2026-12-30 동작 확인).
 - 메인 페이지에 `replace_content`를 쓰지 않는다. 하위 페이지가 지워질 수 있다.
 - 표 칸을 `+`로 시작하면 글머리표로 바뀐다. 말로 풀어 쓴다.
 
@@ -78,3 +78,4 @@ python3 .claude/skills/learned-to-notion/check.py Docs/Diagrams/<파일>.html <�
 |---|---|---|
 | mmap 정리 (Linux 가상 메모리) | `4456412b-0acd-815e-84a8-eaa7afa7d437` | 없음 (원본 `Docs/Study/PhaseL_mmap.md`) |
 | VirtualAlloc vs mmap: 할당 위치의 차이 | `4456412b-0acd-81e7-b775-ff15c59efbd7` | `PhaseL_VirtualAlloc_vs_mmap.html` |
+| ABA 문제: lock-free 스택과 MemoryPool | `4466412b-0acd-8163-94aa-ca257a874148` | `PhaseL_ABA.html` |

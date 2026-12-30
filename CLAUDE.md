@@ -45,7 +45,7 @@
 ```
 Client/             OogieEngine (VS2022, x64, C++17) — OogieEngine.sln, 시작 프로젝트: Content
 Server/             OogieEngine_Server (Ubuntu, CMake, C++17) — ServerCore / GameServer / DummyClient
-                    ServerCore: Core / Lock / Memory / PCH / TLS / Thread / Utility
+                    ServerCore: Container / Core / Lock / Memory(Allocator, Pool) / PCH / Thread(TLS) / Utility
                     GameServer: Benchmark / PCH / Test,  DummyClient: PCH  (main 파일은 프로젝트 폴더 바로 아래)
 MMOServer_example/  강의 소스 (참고용, git 제외)
 Plan.md             로드맵 + 할 일 체크리스트

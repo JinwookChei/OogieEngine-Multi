@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ABA 문제와 MemoryPool</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* 색은 의미로만 쓴다: header(메타·풀 안) / data(사용자 데이터·사용 중) / free(빈칸·낭비) / accent(포인터·현재 선택) / danger(크래시·Debug) */
+:root {
+  --bg: #f3f5f7; --surface: #ffffff; --ink: #18212b; --muted: #5b6876; --line: #d3dae2;
+  --header: #0f7b72; --header-soft: #d5efec;
+  --data: #2f5fb3; --data-soft: #dce6f8;
+  --free: #8a96a3; --free-soft: #e7ebef;
+  --accent: #c26a12; --accent-soft: #f7e6d3;
+  --danger: #b83a3a;
+  --f-body: "IBM Plex Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+  --f-mono: "JetBrains Mono", Consolas, "D2Coding", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12171d; --surface: #1a2129; --ink: #e4e9ef; --muted: #98a5b3; --line: #2f3a46;
+    --header: #3cc2b5; --header-soft: #173a38; --data: #7aa2f0; --data-soft: #1e2c47;
+    --free: #7d8996; --free-soft: #232b34; --accent: #f0a050; --accent-soft: #3d2c1a; --danger: #e57373;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12171d; --surface: #1a2129; --ink: #e4e9ef; --muted: #98a5b3; --line: #2f3a46;
+  --header: #3cc2b5; --header-soft: #173a38; --data: #7aa2f0; --data-soft: #1e2c47;
+  --free: #7d8996; --free-soft: #232b34; --accent: #f0a050; --accent-soft: #3d2c1a; --danger: #e57373;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.65; }
+.wrap {
+  max-width: 920px; margin: 0 auto; padding-block: 40px 72px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 44px;
+}
+header h1 { font-size: 30px; line-height: 1.25; margin: 0 0 8px; text-wrap: balance; letter-spacing: -0.01em; }
+header p { margin: 0; color: var(--muted); max-width: 65ch; }
+.eyebrow { font-family: var(--f-mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); margin-bottom: 6px; }
+section { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+h2 { font-size: 20px; margin: 0; text-wrap: balance; }
+h3 { font-size: 15px; margin: 0; }
+p { margin: 0; max-width: 68ch; }
+.muted { color: var(--muted); }
+code, .mono { font-family: var(--f-mono); font-size: 0.88em; font-variant-numeric: tabular-nums; }
+code { background: var(--free-soft); padding: 1px 5px; border-radius: 4px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; min-width: 0; }
+.scroll { overflow-x: auto; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--muted); }
+.legend span::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; background: var(--c); }
+.chip { display: inline-block; font-family: var(--f-mono); font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid currentColor; vertical-align: 1px; white-space: nowrap; }
+.chip.done { color: var(--header); }
+.chip.now { color: var(--accent); }
+.chip.next { color: var(--muted); }
+button { font: inherit; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ── 단계 재생기 ── */
+.stepper { display: flex; flex-direction: column; gap: 12px; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.controls button { font-family: var(--f-mono); font-size: 13px; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.controls button:hover { border-color: var(--accent); color: var(--accent); }
+.controls button:disabled { opacity: 0.4; cursor: default; }
+.controls .pos { margin-left: auto; font-family: var(--f-mono); font-size: 12px; color: var(--muted); }
+.caption { font-size: 14px; min-height: 2.6em; }
+.caption b { color: var(--accent); }
+.stage { min-height: 120px; }
+
+/* ── 스레드 카드 + 스택 그림 ── */
+.caption { min-height: 5em; }
+.threads { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-bottom: 16px; }
+.th { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.5; }
+.th.on { border-color: var(--accent); box-shadow: inset 0 3px 0 var(--accent); }
+.th.bad { border-color: var(--danger); box-shadow: inset 0 3px 0 var(--danger); }
+.th .t { font-weight: 700; }
+.th .v { font-family: var(--f-mono); font-size: 12px; color: var(--muted); min-height: 1.5em; }
+.rowlab { font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+.row { display: flex; align-items: center; gap: 6px; min-height: 84px; overflow-x: auto; overflow-y: hidden; padding: 4px 2px; }
+.row.out { flex-wrap: wrap; overflow-x: visible; }
+.head, .node { flex: none; border-radius: 8px; padding: 8px 10px; font-family: var(--f-mono); font-size: 12px; line-height: 1.5; text-align: center; }
+.head { border: 2px solid var(--accent); color: var(--accent); font-weight: 600; }
+.node { min-width: 92px; border: 1px solid var(--header); background: var(--header-soft); color: var(--ink); }
+.node b { display: block; font-size: 16px; }
+.node.use { border-color: var(--data); background: var(--data-soft); }
+.node.bad { border: 2px solid var(--danger); }
+.node.lost { border: 1px dashed var(--danger); background: transparent; }
+.node .w { color: var(--danger); font-weight: 600; }
+.arr { flex: none; color: var(--muted); font-family: var(--f-mono); }
+.verdict { font-size: 14px; font-weight: 700; min-height: 1.7em; margin-top: 8px; }
+.verdict.ok { color: var(--header); } .verdict.bad { color: var(--danger); }
+.pick { display: flex; flex-wrap: wrap; gap: 8px; }
+.pick button { font-size: 14px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.pick button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 700; }
+.stack { display: flex; flex-direction: column; gap: 14px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; min-width: 520px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.stack { display: flex; flex-direction: column; gap: 14px; }
+
+@media (max-width: 720px) { header h1 { font-size: 25px; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+.fit table { min-width: 0; }
+@media (max-width: 720px) { .fit th, .fit td { padding: 8px 5px; font-size: 12.5px; white-space: normal; } }
+h3 { font-size: 16px; margin: 20px 0 6px; }
+.bytes { display: grid; grid-template-columns: 1fr 1fr; gap: 0; }
+.bytes div { padding: 10px 12px; font-size: 13px; line-height: 1.5; text-align: center; border: 1px solid var(--header); background: var(--header-soft); }
+.bytes b { display: block; font-family: var(--f-mono); font-size: 15px; }
+.bytes .b2 { border-color: var(--accent); background: transparent; }
+.code { font-family: var(--f-mono); font-size: 12.5px; line-height: 1.7; overflow-x: auto; overflow-y: hidden; border: 1px solid var(--line); border-radius: 8px; padding: 8px 0; margin-bottom: 14px; }
+.code div { white-space: pre; padding: 0 12px; border-left: 3px solid transparent; min-width: max-content; }
+.code .hit { border-left-color: var(--accent); background: var(--header-soft); font-weight: 600; }
+.code .miss { border-left-color: var(--danger); background: var(--header-soft); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="eyebrow">OogieEngine Server · Phase L-3</div>
+  <h1>ABA 문제: 같아 보이지만, 그사이 바뀌었다</h1>
+  <p>CAS는 "맨 위가 아직 A인가?"만 확인한다. A가 나갔다가 돌아온 것은 알아채지 못한다. 그 틈이 메모리 풀에서 어떤 사고가 되는지 한 단계씩 본다.</p>
+</header>
+
+<section>
+  <h2>1. 스택에서 일어나는 일</h2>
+  <p class="muted">노드 A, B, C가 쌓여 있고 두 스레드가 <code>Pop</code>과 <code>Push</code>를 한다. 다음 ▶을 눌러 본다.</p>
+  <div class="panel stepper" id="aba">
+    <div class="legend">
+      <span style="--c: var(--header)">스택 안에서 쉬는 블록</span>
+      <span style="--c: var(--data)">누군가 쓰는 블록</span>
+      <span style="--c: var(--accent)">이번 단계에서 움직인 스레드</span>
+      <span style="--c: var(--danger)">잘못된 상태</span>
+    </div>
+    <div class="controls">
+      <button type="button" data-act="first" aria-label="처음으로">⟲ 처음</button>
+      <button type="button" data-act="prev" aria-label="이전 단계">◀ 이전</button>
+      <button type="button" data-act="next" aria-label="다음 단계">다음 ▶</button>
+      <button type="button" data-act="play" aria-pressed="false">⏯ 자동</button>
+      <span class="pos" data-role="pos"></span>
+    </div>
+    <div class="caption" data-role="caption" aria-live="polite"></div>
+    <div class="stage" data-role="stage"></div>
+  </div>
+</section>
+
+<section>
+  <h2>2. MemoryPool에서는 어떤 사고가 될까</h2>
+  <p class="muted">같은 순서가 풀에서 일어난 경우다. 블록을 받은 스레드는 <code>AttachHeader</code>로 <code>allocSize_</code>를 적고, 풀은 꺼낸 블록의 <code>allocSize_</code>가 0인지 검사한다. 이 검사에 <b>걸릴 때</b>와 <b>빠져나갈 때</b>를 나눠 본다. 이름과 HP는 예시다.</p>
+  <div class="pick" id="pick">
+    <button type="button" data-sc="crash" aria-pressed="true">가. 검사에 걸린다 → 서버가 꺼진다</button>
+    <button type="button" data-sc="share" aria-pressed="false">나. 검사를 빠져나간다 → 메모리를 함께 쓴다</button>
+  </div>
+  <div class="panel stepper" id="pool">
+    <div class="legend">
+      <span style="--c: var(--header)">스택 안에서 쉬는 블록</span>
+      <span style="--c: var(--data)">누군가 쓰는 블록</span>
+      <span style="--c: var(--accent)">이번 단계에서 움직인 스레드</span>
+      <span style="--c: var(--danger)">잘못된 상태</span>
+    </div>
+    <div class="controls">
+      <button type="button" data-act="first" aria-label="처음으로">⟲ 처음</button>
+      <button type="button" data-act="prev" aria-label="이전 단계">◀ 이전</button>
+      <button type="button" data-act="next" aria-label="다음 단계">다음 ▶</button>
+      <button type="button" data-act="play" aria-pressed="false">⏯ 자동</button>
+      <span class="pos" data-role="pos"></span>
+    </div>
+    <div class="caption" data-role="caption" aria-live="polite"></div>
+    <div class="stage" data-role="stage"></div>
+  </div>
+  <p class="muted">지금 저장소의 <code>MemoryPool</code>은 Mutex를 쓰므로 이 문제가 없다. 순번 태그가 없는 <code>LockFreeStack</code>을 그대로 넣었을 때 생기는 일이다. 해결한 코드는 5번에서 본다.</p>
+</section>
+
+<section>
+  <h2>3. 실제로 얼마나 자주 생길까</h2>
+  <div class="panel stack">
+    <p>태그 없는 <code>LockFreeStack</code>을 넣은 임시 <code>MemoryPool</code>로 시험했다. 스레드 4개가 블록을 2개씩 받아 값을 쓰고, 확인하고, 돌려주기를 10만 번 반복한다.</p>
+    <div class="scroll"><table>
+      <thead><tr><th>풀</th><th>실행</th><th>결과</th></tr></thead>
+      <tbody>
+        <tr><th>태그 없는 lock-free</th><td>300번</td><td><b>300번 모두 비정상 종료</b></td></tr>
+        <tr><td class="muted">멈춘 곳</td><td></td><td><code>Pop</code>의 검사 286번, <code>Push</code>의 이중 반납 검사 14번</td></tr>
+        <tr><td class="muted">멈추기 전에 이미 값이 섞임</td><td></td><td>16번 (약 5%)</td></tr>
+        <tr><th>Mutex (지금 버전)</th><td>10번</td><td>모두 정상, 값이 섞인 적 없음</td></tr>
+      </tbody>
+    </table></div>
+    <p class="muted">쉬지 않고 받고 돌려주는, 경쟁이 심한 조건이다. 실제 서버에서는 더 드물게 나타날 수 있고, 그만큼 찾기 어렵다. 측정: 2026-12-30, i5-10210U, Ubuntu 22.04, <code>-O2</code>.</p>
+    <p><b>멈춘 곳은 범인이 아니다.</b> 검사에 걸린 스레드는 평범하게 블록을 달라고 했을 뿐이다. 목록을 망가뜨린 CAS는 이미 성공하고 지나갔다.</p>
+  </div>
+</section>
+
+<section>
+  <h2>4. 해결 원리: 바뀔 때마다 번호를 올린다</h2>
+  <p class="muted">맨 위 주소 옆에 순번(태그)을 붙이고, CAS가 둘을 함께 비교한다. 1번과 같은 순서를 다시 본다.</p>
+  <div class="panel stepper" id="tag">
+    <div class="legend">
+      <span style="--c: var(--header)">스택 안에서 쉬는 블록</span>
+      <span style="--c: var(--data)">누군가 쓰는 블록</span>
+      <span style="--c: var(--accent)">이번 단계에서 움직인 스레드</span>
+      <span style="--c: var(--danger)">잘못된 상태</span>
+    </div>
+    <div class="controls">
+      <button type="button" data-act="first" aria-label="처음으로">⟲ 처음</button>
+      <button type="button" data-act="prev" aria-label="이전 단계">◀ 이전</button>
+      <button type="button" data-act="next" aria-label="다음 단계">다음 ▶</button>
+      <button type="button" data-act="play" aria-pressed="false">⏯ 자동</button>
+      <span class="pos" data-role="pos"></span>
+    </div>
+    <div class="caption" data-role="caption" aria-live="polite"></div>
+    <div class="stage" data-role="stage"></div>
+  </div>
+</section>
+
+<section>
+  <h2>5. 우리가 만든 해결 방법</h2>
+  <p class="muted"><code>LockFreeStack</code>의 맨 위를 주소 하나에서 <b>주소 + 순번</b> 묶음으로 바꿨다. 크기가 16바이트라서 CPU가 명령 하나로 둘을 함께 비교하고 바꾼다.</p>
+  <div class="panel">
+    <div class="rowlab">StackHead (16바이트)</div>
+    <div class="bytes">
+      <div class="b1"><b>pNode_</b>맨 위 노드의 주소<br>8바이트</div>
+      <div class="b2"><b>tag_</b>바뀔 때마다 1 증가<br>8바이트 (UInt64)</div>
+    </div>
+  </div>
+  <h3>Pop 코드를 한 줄씩 따라가기</h3>
+  <p class="muted">스레드 1이 <code>Pop</code>을 하는 도중에 스레드 2가 끼어든다. 1번과 같은 상황이다.</p>
+  <div class="panel stepper" id="code">
+    <div class="controls">
+      <button type="button" data-act="first" aria-label="처음으로">⟲ 처음</button>
+      <button type="button" data-act="prev" aria-label="이전 단계">◀ 이전</button>
+      <button type="button" data-act="next" aria-label="다음 단계">다음 ▶</button>
+      <button type="button" data-act="play" aria-pressed="false">⏯ 자동</button>
+      <span class="pos" data-role="pos"></span>
+    </div>
+    <div class="caption" data-role="caption" aria-live="polite"></div>
+    <div class="stage" data-role="stage"></div>
+  </div>
+  <h3>코드에서 챙긴 것</h3>
+  <div class="panel scroll fit"><table>
+    <thead><tr><th>한 일</th><th>이유</th></tr></thead>
+    <tbody>
+      <tr><th>순번을 구조체로 묶음</th><td>순번을 별도의 <code>Atomic</code>으로 두면 두 값을 바꾸는 사이에 다른 스레드가 끼어들 수 있다</td></tr>
+      <tr><th>실패할 때마다 다시 계산</th><td>CAS가 실패하면 <code>expected</code>가 최신 값으로 바뀐다. 다음 노드와 순번을 새 값으로 맞춘다</td></tr>
+      <tr><th><code>pNext_</code>를 <code>Atomic</code>으로</th><td>한 스레드가 읽는 동안 다른 스레드가 쓸 수 있다. ThreadSanitizer가 찾아 줬다</td></tr>
+      <tr><th><code>libatomic</code> 링크</th><td>GCC에서 16바이트 CAS는 이 라이브러리에 있다. 실제로 실행된 명령은 <code>lock cmpxchg16b</code>였다</td></tr>
+    </tbody>
+  </table></div>
+  <h3>고치기 전과 후</h3>
+  <div class="panel stack">
+    <div class="scroll fit"><table>
+      <thead><tr><th>시험 (스레드 4개)</th><th>태그 없음</th><th>태그 있음</th></tr></thead>
+      <tbody>
+        <tr><th>스택만</th><td>5번 모두 목록이 망가짐</td><td><b>20번 모두 정상</b></td></tr>
+        <tr><th>임시 MemoryPool에 넣음</th><td>300번 모두 비정상 종료</td><td><b>248번 모두 정상</b></td></tr>
+      </tbody>
+    </table></div>
+    <p class="muted">측정: 2026-12-30, i5-10210U, Ubuntu 22.04, GCC 11.3, <code>-O2</code>.</p>
+    <p><b>남은 일:</b> 저장소의 <code>MemoryPool</code>은 아직 Mutex를 쓴다. 이 스택을 풀에 넣고 속도를 다시 재는 것이 다음 단계다.</p>
+  </div>
+</section>
+
+</div>
+
+<script>
+// 단계 재생기: frames = [{ caption: "HTML 문자열", render: function (stage) { stage.innerHTML = ...; } }, ...]
+function Stepper(root, frames, intervalMs) {
+  var index = 0, timer = null;
+  var pos = root.querySelector('[data-role="pos"]');
+  var caption = root.querySelector('[data-role="caption"]');
+  var stage = root.querySelector('[data-role="stage"]');
+  var btn = {};
+  root.querySelectorAll('[data-act]').forEach(function (b) { btn[b.getAttribute('data-act')] = b; });
+
+  function show(i) {
+    index = Math.max(0, Math.min(frames.length - 1, i));
+    caption.innerHTML = frames[index].caption;
+    frames[index].render(stage);
+    pos.textContent = (index + 1) + ' / ' + frames.length;
+    btn.first.disabled = btn.prev.disabled = (index === 0);
+    btn.next.disabled = (index === frames.length - 1);
+    if (index === frames.length - 1) stop();
+  }
+  function stop() { if (timer) { clearInterval(timer); timer = null; } btn.play.setAttribute('aria-pressed', 'false'); }
+  function play() {
+    if (timer) { stop(); return; }
+    if (index === frames.length - 1) show(0);
+    btn.play.setAttribute('aria-pressed', 'true');
+    timer = setInterval(function () { show(index + 1); }, intervalMs || 1200);
+  }
+  btn.first.addEventListener('click', function () { stop(); show(0); });
+  btn.prev.addEventListener('click', function () { stop(); show(index - 1); });
+  btn.next.addEventListener('click', function () { stop(); show(index + 1); });
+  btn.play.addEventListener('click', play);
+
+  // #<id>=N 으로 시작 단계 지정 (스크린샷 확인용)
+  var m = new RegExp(root.id + '=(\\d+)').exec(location.hash);
+  show(m ? Number(m[1]) - 1 : 0);
+  return { load: function (f) { stop(); frames = f; show(0); } };
+}
+
+
+// ── 상태에서 그림을 그린다. 목록은 head에서 next를 따라가 만들므로 상태와 그림이 어긋나지 않는다 ──
+// 상태: { head, tag, nodes: { A: { next, own, size, hp } }, th: [{ t, s, v, on, bad }], ok, msg }
+function nodeBox(name, n, cls, note, pool) {
+  return '<div class="node ' + cls + '"><b>' + name + '</b>'
+    + (pool ? 'allocSize_ ' + n.size + '<br>' + (n.hp ? 'HP ' + n.hp + '<br>' : '') : '')
+    + 'pNext_ ' + (n.next || '없음') + (note ? '<br><span class="w">' + note + '</span>' : '') + '</div>';
+}
+function draw(stage, s, pool) {
+  var html = '<div class="threads">', listed = {}, cur = s.head;
+  s.th.forEach(function (t) {
+    html += '<div class="th' + (t.bad ? ' bad' : t.on ? ' on' : '') + '"><div class="t">' + t.t + '</div><div>' + t.s + '</div><div class="v">' + (t.v || '') + '</div></div>';
+  });
+  html += '</div><div class="rowlab">스택 (맨 위부터)</div><div class="row"><div class="head">' + (s.tag ? 'head_' : 'pHead_') + '<br>' + (s.head || '없음') + (s.tag ? ' · #' + s.tag : '') + '</div>';
+  while (cur && !listed[cur]) {
+    var n = s.nodes[cur]; listed[cur] = true;
+    html += '<span class="arr">→</span>' + nodeBox(cur, n, n.own ? 'use bad' : '', n.own ? '사용 중: ' + n.own : '', pool);
+    cur = n.next;
+  }
+  html += '<span class="arr">→ 없음</span></div><div class="rowlab">스택 밖</div><div class="row out">';
+  var out = '';
+  Object.keys(s.nodes).forEach(function (k) {
+    if (listed[k]) return;
+    var n = s.nodes[k], two = n.own && n.own.indexOf(',') >= 0;
+    out += nodeBox(k, n, n.own ? 'use' + (two ? ' bad' : '') : 'lost', '', pool)
+      + '<span class="arr">' + (n.own ? '← ' + n.own : '← 아무도 모름 (잃어버림)') + '</span>';
+  });
+  html += (out || '<span class="muted">없음</span>') + '</div><div class="verdict ' + (s.ok ? 'ok' : 'bad') + '">' + (s.msg || '') + '</div>';
+  stage.innerHTML = html;
+}
+// 앞 단계의 상태를 복사해 바뀐 부분만 적용한다
+function build(first, steps, pool) {
+  var s = first;
+  return steps.map(function (st) {
+    s = JSON.parse(JSON.stringify(s));
+    s.msg = ''; s.ok = false; s.th.forEach(function (t) { t.on = t.bad = false; });
+    st[1](s);
+    var snap = s;
+    return { caption: st[0], render: function (stage) { draw(stage, snap, pool); }, state: snap };
+  });
+}
+function say(s, i, text, vars) { s.th[i].s = text; if (vars !== undefined) s.th[i].v = vars; s.th[i].on = true; }
+
+// ── 1. 스택 ──
+var abaFrames = build(
+  { head: 'A', nodes: { A: { next: 'B' }, B: { next: 'C' }, C: { next: null } }, th: [{ t: '스레드 1', s: '대기' }, { t: '스레드 2', s: '대기' }] },
+  [
+    ['처음 상태. 맨 위는 A이고, 그 아래로 B와 C가 있다.', function () {}],
+    ['<b>스레드 1이 Pop을 시작</b>한다. 맨 위 A와 그다음 B를 읽었다. 이제 "맨 위가 A면 B로 바꿔라"라는 CAS만 남았다.', function (s) { say(s, 0, 'Pop 하는 중', 'pExpect = A<br>다음 = B'); }],
+    ['<b>그 순간 스레드 1이 멈춘다.</b> OS가 다른 스레드에게 CPU를 넘겼다. 스레드 1은 "A 다음은 B"라고 기억한 채 잠든다.', function (s) { say(s, 0, '⏸ CAS 직전에 멈춤'); }],
+    ['<b>스레드 2가 A를 꺼낸다.</b> 맨 위는 B가 된다.', function (s) { s.head = 'B'; s.nodes.A.own = '스레드 2'; say(s, 1, 'A를 꺼냄', '가진 것: A'); }],
+    ['<b>스레드 2가 B도 꺼낸다.</b> 맨 위는 C가 된다. 이제 B는 스레드 2가 쓰는 노드다.', function (s) { s.head = 'C'; s.nodes.B.own = '스레드 2'; say(s, 1, 'B를 꺼냄', '가진 것: A, B'); }],
+    ['<b>스레드 2가 A만 다시 넣는다.</b> 맨 위가 다시 A가 됐다. 하지만 A 다음은 이제 B가 아니라 <b>C</b>다. (A → B → A, 그래서 ABA다)', function (s) { s.nodes.A.own = null; s.nodes.A.next = 'C'; s.head = 'A'; say(s, 1, 'A를 다시 넣음', '가진 것: B'); }],
+    ['<b>스레드 1이 깨어나 CAS를 한다.</b> "맨 위가 아직 A인가?" → 맞다. 그사이 무슨 일이 있었는지는 묻지 않는다. CAS는 <b>성공</b>하고, 예전에 기억한 B를 맨 위로 올린다.', function (s) { s.head = 'B'; s.nodes.A.own = '스레드 1'; say(s, 0, 'CAS 성공', '비교: A == A ✔<br>맨 위를 B로'); s.msg = '스레드 2가 쓰고 있는 B가 다시 맨 위에 올라왔다'; }],
+    ['<b>스레드 1이 한 번 더 Pop하면</b> B를 받는다. 이제 <b>두 스레드가 같은 노드</b>를 가진다. 크래시도 경고도 없이 일어난다.', function (s) { s.head = 'C'; s.nodes.B.own = '스레드 1, 스레드 2'; say(s, 0, 'B를 꺼냄', '가진 것: A, B'); s.th[1].bad = s.th[0].bad = true; s.msg = 'B의 주인이 둘이 됐다'; }]
+  ], false);
+var abaStep = Stepper(document.getElementById('aba'), abaFrames, 3500);
+
+// ── 2. MemoryPool ── (블록 80바이트 = 헤더 16 + 데이터 64)
+function poolStart(names) {
+  return { head: 'A', nodes: { A: { next: 'B', size: 0 }, B: { next: 'C', size: 0 }, C: { next: null, size: 0 } }, th: names.map(function (n) { return { t: n, s: '대기' }; }) };
+}
+var scenarios = {
+  crash: build(poolStart(['스레드 1', '스레드 2', '스레드 3']), [
+    ['쉬는 블록 A, B, C가 풀에 있다. 쉬는 블록의 <code>allocSize_</code>는 0이다.', function () {}],
+    ['<b>스레드 1</b>이 새 플레이어의 메모리를 받으려고 <code>Pop</code>을 부른다. A와 다음 B를 읽고, CAS 직전에 멈춘다.', function (s) { say(s, 0, '⏸ CAS 직전에 멈춤', 'pExpect = A<br>다음 = B'); }],
+    ['<b>스레드 2</b>가 A와 B를 받는다. A에는 화살, B에는 몬스터를 만든다. <code>AttachHeader</code>가 헤더를 새로 만들어 <code>allocSize_</code>는 80, <code>pNext_</code>는 없음이 된다.', function (s) { s.head = 'C'; s.nodes.A = { next: null, own: '스레드 2 (화살)', size: 80 }; s.nodes.B = { next: null, own: '스레드 2 (몬스터)', size: 80, hp: '5000' }; say(s, 1, 'A, B를 받아 사용', '화살 = A<br>몬스터 = B'); }],
+    ['<b>화살이 사라져 A를 돌려준다.</b> 맨 위가 다시 A가 됐다. 몬스터는 아직 B에서 살아 있다.', function (s) { s.nodes.A = { next: 'C', own: null, size: 0 }; s.head = 'A'; say(s, 1, 'A를 돌려줌', '몬스터 = B'); }],
+    ['<b>스레드 1이 깨어난다.</b> 맨 위가 A이므로 CAS가 성공하고, B를 맨 위로 올린다. 스레드 1은 A를 정상으로 받아 떠난다. B의 <code>pNext_</code>는 없음이라 <b>C로 가는 길도 끊겼다.</b>', function (s) { s.head = 'B'; s.nodes.A = { next: null, own: '스레드 1 (플레이어)', size: 80, hp: '100' }; say(s, 0, 'CAS 성공, 문제없이 떠남', '플레이어 = A'); s.msg = '살아 있는 몬스터(B)가 "빈 블록" 목록에 올라갔고, C는 잃어버렸다'; }],
+    ['<b>아무 관계 없는 스레드 3</b>이 <code>Pop</code>을 부른다. 받은 B의 <code>allocSize_</code>가 0이 아니라 80이다. <code>ASSERT_CRASH(allocSize_ == 0)</code>에 걸려 <b>서버가 꺼진다.</b>', function (s) { say(s, 2, '💥 ASSERT_CRASH', '받은 블록 = B<br>allocSize_ = 80'); s.th[2].bad = true; s.msg = '멈춘 곳은 스레드 3이지만, 원인은 이미 지나간 스레드 1의 CAS다'; }]
+  ], true),
+  share: build(poolStart(['스레드 1', '스레드 2', '스레드 3', '스레드 4']), [
+    ['쉬는 블록 A, B, C가 풀에 있다. 이번에는 네 스레드가 움직인다.', function () {}],
+    ['<b>스레드 1</b>이 A와 다음 B를 읽고, CAS 직전에 멈춘다.', function (s) { say(s, 0, '⏸ CAS 직전에 멈춤', 'pExpect = A<br>다음 = B'); }],
+    ['<b>스레드 2</b>가 A를 받아 화살을 만든다.', function (s) { s.head = 'B'; s.nodes.A = { next: null, own: '스레드 2 (화살)', size: 80 }; say(s, 1, 'A를 받아 사용', '화살 = A'); }],
+    ['<b>스레드 3</b>이 몬스터를 만들려고 B를 받았다. 그런데 헤더를 쓰기 <b>직전에</b> 멈췄다. B의 <code>allocSize_</code>는 아직 0이다.', function (s) { s.head = 'C'; s.nodes.B.own = '스레드 3 (몬스터)'; say(s, 2, '⏸ AttachHeader 직전에 멈춤', '몬스터 = B'); }],
+    ['<b>스레드 2</b>가 A를 돌려준다. 맨 위가 다시 A가 됐다.', function (s) { s.nodes.A = { next: 'C', own: null, size: 0 }; s.head = 'A'; say(s, 1, 'A를 돌려줌', ''); }],
+    ['<b>스레드 1</b>이 깨어나 CAS에 성공한다. 스레드 3의 B가 맨 위로 올라간다.', function (s) { s.head = 'B'; s.nodes.A = { next: null, own: '스레드 1', size: 80 }; say(s, 0, 'CAS 성공', '받은 블록 = A'); s.msg = '스레드 3이 가진 B가 "빈 블록" 목록에 올라갔다'; }],
+    ['<b>스레드 4</b>가 플레이어를 만들려고 B를 받는다. <code>allocSize_</code>가 0이라 <b>검사를 통과한다.</b> 이제 B의 주인이 둘이다.', function (s) { s.head = 'C'; s.nodes.B = { next: null, own: '스레드 3 (몬스터), 스레드 4 (플레이어)', size: 80, hp: '100' }; say(s, 3, 'B를 받아 HP 100을 씀', '플레이어 = B'); s.msg = '몬스터와 플레이어가 같은 메모리를 받았다'; }],
+    ['<b>스레드 3</b>이 깨어나 몬스터의 HP 5000을 쓴다. 같은 자리라서 <b>플레이어의 HP도 5000이 된다.</b> 크래시는 나지 않는다.', function (s) { s.nodes.B.hp = '5000'; say(s, 2, 'HP 5000을 씀', '몬스터 = B'); s.th[3].bad = true; s.th[3].s = '내 HP가 5000이 됨'; s.msg = '조용히 값이 섞였다'; }],
+    ['<b>한참 뒤</b> 스레드 3이 B를 돌려주고, 스레드 4도 B를 돌려준다. 두 번째 반납에서 <code>allocSize_</code>가 이미 0이라 <b>이중 반납 검사에 걸려 서버가 꺼진다.</b>', function (s) { s.nodes.B = { next: 'C', own: null, size: 0, hp: '5000' }; s.head = 'B'; say(s, 2, 'B를 돌려줌', ''); s.th[3].s = '💥 ASSERT_CRASH (이중 반납)'; s.th[3].bad = true; s.msg = '게임 데이터는 이미 망가졌고, 크래시는 훨씬 뒤에 난다'; }]
+  ], true)
+};
+var poolStep = Stepper(document.getElementById('pool'), scenarios.crash, 4000);
+document.querySelectorAll('#pick button').forEach(function (b) {
+  b.addEventListener('click', function () {
+    document.querySelectorAll('#pick button').forEach(function (o) { o.setAttribute('aria-pressed', String(o === b)); });
+    poolStep.load(scenarios[b.getAttribute('data-sc')]);
+  });
+});
+
+// ── 4. 순번 태그 ──
+var tagFrames = build(
+  { head: 'A', tag: 1, nodes: { A: { next: 'B' }, B: { next: 'C' }, C: { next: null } }, th: [{ t: '스레드 1', s: '대기' }, { t: '스레드 2', s: '대기' }] },
+  [
+    ['맨 위에 <b>주소와 순번</b>이 함께 있다. 지금은 (A, #1)이다. 맨 위가 바뀔 때마다 순번을 1씩 올린다.', function () {}],
+    ['스레드 1이 (A, <b>#1</b>)과 다음 B를 읽고 멈춘다.', function (s) { say(s, 0, '⏸ CAS 직전에 멈춤', '기억: (A, #1)<br>다음 = B'); }],
+    ['스레드 2가 A와 B를 꺼낸다. 두 번 바뀌었으니 순번은 <b>#3</b>이 된다.', function (s) { s.head = 'C'; s.tag = 3; s.nodes.A.own = s.nodes.B.own = '스레드 2'; say(s, 1, 'A, B를 꺼냄', '가진 것: A, B'); }],
+    ['스레드 2가 A를 다시 넣는다. 맨 위는 다시 A지만 순번은 <b>#4</b>다.', function (s) { s.head = 'A'; s.tag = 4; s.nodes.A = { next: 'C', own: null }; say(s, 1, 'A를 다시 넣음', '가진 것: B'); }],
+    ['스레드 1이 깨어나 CAS를 한다. 주소는 같지만 <b>순번이 다르다.</b> CAS는 <b>실패</b>하고, 목록은 그대로 안전하다.', function (s) { say(s, 0, 'CAS 실패', '(A, #1) ≠ (A, #4)'); s.ok = true; s.msg = '그사이 바뀐 것을 알아챘다'; }],
+    ['스레드 1은 (A, #4)와 다음 <b>C</b>를 다시 읽고 CAS에 성공한다. B는 스레드 2만 가진다.', function (s) { s.head = 'C'; s.tag = 5; s.nodes.A.own = '스레드 1'; say(s, 0, 'CAS 성공', '가진 것: A'); s.ok = true; s.msg = '모든 노드의 주인이 하나씩이다'; }]
+  ], false);
+var tagStep = Stepper(document.getElementById('tag'), tagFrames, 3500);
+
+// ── 5. 실제 Pop 코드 ── (Server/ServerCore/Container/LockFreeStack.cpp와 같은 내용)
+var popCode = [
+  'SListNode* LockFreeStack::Pop()',
+  '{',
+  '    StackHead expected = head_.load();',
+  '    while (expected.pNode_ != nullptr)',
+  '    {',
+  '        StackHead desired;',
+  '        desired.pNode_ = expected.pNode_->pNext_;',
+  '        desired.tag_ = expected.tag_ + 1;',
+  '        if (head_.compare_exchange_weak(expected, desired))',
+  '            return expected.pNode_;',
+  '    }',
+  '    return nullptr;',
+  '}'
+];
+var codeFrames = build(
+  { head: 'A', tag: 1, line: -1, nodes: { A: { next: 'B' }, B: { next: 'C' }, C: { next: null } }, th: [{ t: '스레드 1 (Pop)', s: '대기' }, { t: '스레드 2', s: '대기' }] },
+  [
+    ['맨 위 <b>주소와 순번을 함께</b> 읽는다.', function (s) { s.line = 2; say(s, 0, '맨 위를 읽음', 'expected = (A, #1)'); }],
+    ['새 맨 위를 만든다. 노드는 A 다음인 B, 순번은 1 + 1 = <b>#2</b>다. 아직 스택은 바뀌지 않았다.', function (s) { s.line = 7; say(s, 0, '새 맨 위를 준비', 'expected = (A, #1)<br>desired = (B, #2)'); }],
+    ['<b>CAS 직전에 스레드 2가 끼어든다.</b> A와 B를 꺼내고 A만 다시 넣었다. 세 번 바뀌어 맨 위는 (A, <b>#4</b>)이고, A 다음은 C다.', function (s) { s.line = -1; s.head = 'A'; s.tag = 4; s.nodes.A.next = 'C'; s.nodes.B.own = '스레드 2'; s.th[0].s = '⏸ CAS 직전에 멈춤'; say(s, 1, 'Pop, Pop, Push', '가진 것: B'); }],
+    ['CAS가 (A, #1)과 (A, #4)를 비교한다. 주소는 같지만 순번이 달라 <b>실패</b>한다. 이때 <code>expected</code>가 최신 값 <b>(A, #4)</b>로 바뀐다.', function (s) { s.line = 8; s.miss = true; say(s, 0, 'CAS 실패', 'expected = (A, #4) ← 갱신됨<br>desired = (B, #2)'); s.ok = true; s.msg = '스레드 2가 쓰는 B를 맨 위로 올리지 않았다'; }],
+    ['반복문 처음으로 돌아가 <b>다시 계산</b>한다. A 다음은 이제 C이고, 순번은 #5다.', function (s) { s.miss = false; s.line = 7; say(s, 0, '새 맨 위를 다시 준비', 'expected = (A, #4)<br>desired = (C, #5)'); }],
+    ['주소와 순번이 모두 같으므로 CAS가 <b>성공</b>한다. A를 받아 돌아간다.', function (s) { s.line = 9; s.head = 'C'; s.tag = 5; s.nodes.A.own = '스레드 1'; say(s, 0, 'CAS 성공, A를 반환', '가진 것: A'); s.ok = true; s.msg = 'A는 스레드 1, B는 스레드 2. 주인이 겹치지 않는다'; }]
+  ], false).map(function (f) {
+    return { caption: f.caption, state: f.state, render: function (stage) {
+      f.render(stage);
+      var html = popCode.map(function (l, i) {
+        return '<div class="' + (i === f.state.line ? (f.state.miss ? 'miss' : 'hit') : '') + '">' + l.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</div>';
+      }).join('');
+      stage.insertAdjacentHTML('afterbegin', '<div class="code">' + html + '</div>');
+    } };
+  });
+var codeStep = Stepper(document.getElementById('code'), codeFrames, 4000);
+</script>
+</body>
+</html>
