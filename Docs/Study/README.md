@@ -42,12 +42,12 @@ main()
      └─ GDeadLockProfiler    ← (Debug) 락 순서 검사
 
 메모리 할당 경로 (DefaultAllocator = Debug: StompAllocator / Release: PoolAllocator)
- xnew, MakeShared, Container ──▶ DefaultAllocator ──Release──▶ GMemory ──▶ 크기별 MemoryPool (SLIST)
-                                                  └─Debug────▶ StompAllocator (VirtualAlloc 페이지)
+ xnew, MakeShared, Container ──▶ DefaultAllocator ──Release──▶ GMemory ──▶ 크기별 MemoryPool (Mutex)
+                                                  └─Debug────▶ StompAllocator (mmap 페이지 + 가드)
  ObjectPool<T>::Pop / MakeShared ──▶ T 전용 MemoryPool (Debug는 StompAllocator)
 ```
 
-> 🗺️ 인터랙티브 다이어그램: `Docs/Diagrams/Phase1-3_Memory.html`(메모리 전체), `Docs/Diagrams/Phase1-3_MemoryPool.html`(Memory ↔ MemoryPool)
+> 🗺️ 인터랙티브 다이어그램: `Docs/Diagrams/Phase1-3_Overview.html`(할당 경로 한 장), `Docs/Diagrams/Phase1-3_Memory.html`(메모리 전체), `Docs/Diagrams/Phase1-3_MemoryPool.html`(Memory ↔ MemoryPool)
 
 ---
 

@@ -17,7 +17,7 @@ description: Docs/Study 학습 정리와 Docs/Diagrams 다이어그램(HTML)을 
 | Phase 0. 환경 준비 | 🛠️ | `4156412b-0acd-81d1-91bd-dc9bb2f0356f` | `Phase0_Setup.md` |
 | Phase 1-1. ServerCore 기반 | 🧱 | `4156412b-0acd-8159-ae6e-e422244bd955` | `Phase1-1_Foundation.md` |
 | Phase 1-2. 동기화 | 🔒 | `4156412b-0acd-81cd-b08f-f440516a0a93` | `Phase1-2_Synchronization.md` |
-| Phase 1-3. 메모리 | 🧠 | `4156412b-0acd-8117-a60e-ec1679c15947` | `Phase1-3_Memory.md` + `Docs/Diagrams/Phase1-3_Memory.html`, `Phase1-3_MemoryPool.html` |
+| Phase 1-3. 메모리 | 🧠 | `4156412b-0acd-8117-a60e-ec1679c15947` | `Phase1-3_Memory.md` + `Docs/Diagrams/Phase1-3_Overview.html`, `Phase1-3_Memory.html`, `Phase1-3_MemoryPool.html` |
 | mmap 정리 (Linux 가상 메모리) | 🗺️ | `4456412b-0acd-815e-84a8-eaa7afa7d437` | `PhaseL_mmap.md` |
 | 😝포트폴리오 소스: StompAllocator 가드 페이지 | 🛡️ | `4456412b-0acd-81d0-a153-d437c739c81b` | 없음 (Notion이 원본, 사용자도 직접 작성) |
 | 😝포트폴리오 소스: 일반 할당 vs MemoryPool | ⚖️ | `4456412b-0acd-81c2-bd8e-d9853c990f0c` | 위와 같음 |

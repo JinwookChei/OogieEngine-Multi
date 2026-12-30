@@ -2,6 +2,8 @@
 
 > 💡 **목표**: `new`/`delete`를 직접 감싸서 **할당기를 한 곳에서 교체**할 수 있게 하고, 그 위에 메모리 풀(빠른 재사용)과 Stomp 할당기(Use-After-Free 즉시 검출)를 얹는다.
 
+> 🗺️ 전체 구조 한 장: Docs/Diagrams/Phase1-3_Overview.html — `xnew`, `StlAllocator`, `ObjectPool`에서 `Memory`, `MemoryPool`(3가지 구현)까지. 누가, 어떤 빌드에서, 몇 바이트를 요청하는지 고르면 지나가는 길을 보여 준다
+
 > 🗺️ 인터랙티브 다이어그램: Docs/Diagrams/Phase1-3_Memory.html — 입구별 할당 경로(Debug/Release), Stomp 페이지 배치 계산기, 크기 → 풀, MemoryPool Push/Pop 직접 조작, Vector 재할당, ObjectPool, 두 MakeShared의 반납 시점
 
 | Step | 파일 | 한 줄 요약 | 상태 |

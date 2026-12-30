@@ -109,7 +109,7 @@ Docs/Diagrams/      학습용 인터랙티브 다이어그램 (HTML, Phase별, s
 | 서버 네이밍 | **멤버 변수는 뒤에 `_`** (`lock_`, `threads_`) — 강의의 앞 `_`(`_lock`) 대신 OogieEngine과 통일. 전역 `G`, TLS `L`, 함수 안 static `S` 접두사. **포인터 변수(멤버, 지역, 파라미터)는 맨 앞에 소문자 `p`** (`MemoryPool* pPool`, `void* pPtr`, `const char* pName_`) — OogieEngine과 통일. 스마트 포인터도 붙인다 (`shared_ptr<GameSession> pSession`). 포인터를 담는 컨테이너, 배열은 붙이지 않는다 (`pools_`, `poolTable_`). 강의 코드를 옮길 때 예시 코드도 이 규칙으로 바꿔 제시한다 |
 | 서버 데이터 타입 | 정수, 포인터, 동기화 타입은 **`ServerCore/Utility/Types.h`의 별칭**(`Int32`, `UInt64`, `UIntPtr`, `USize`(= `std::size_t`, STL 할당기 규약 등 크기 인자), `SharedPtr<T>`, `Atomic<T>` 등, 타입 별칭은 PascalCase. 2026-11-11 `int32` → `Int32`로 이름 변경)을 쓴다. `std::int32_t`, `std::uintptr_t`, `std::size_t`, `std::shared_ptr`를 직접 쓰지 않는다. **Types.h에 없는 새 타입이 필요하면 추가하기 전에 사용자에게 먼저 묻는다** |
 | 시스템 헤더 범위 | `CorePch.h`와 공개 헤더(`Memory.h` 등)에는 `<sys/mman.h>`, `<sys/epoll.h>` 같은 OS 헤더를 되도록 넣지 않고 `.cpp`에서 include한다. `MemoryPool.h`는 **ServerCore 내부 전용**으로 두고 필요한 `.cpp`에서만 include한다 (테스트 파일도 직접 include) |
-| 메모리 블록 규칙 | 모든 할당기는 **16바이트 정렬**을 준다 (x64 malloc, StompAllocator, MemoryPool). `alignof(std::max_align_t)`는 컴파일러마다 다르므로(MSVC 8) 기준으로 쓰지 않는다. `MemoryHeader::allocSize_`는 **헤더 포함 블록 크기**, 풀 안에서는 0 (이중 해제 검사) |
+| 메모리 블록 규칙 | 모든 할당기는 **16바이트 정렬**을 준다 (x64 Linux malloc, StompAllocator, MemoryPool의 `BLOCK_ALIGNMENT`). `alignof(std::max_align_t)`는 플랫폼마다 다르므로(x64 GCC 16, MSVC 8) 기준으로 쓰지 않고 16을 직접 적는다. `MemoryHeader::allocSize_`는 **헤더 포함 블록 크기**, 풀 안에서는 0 (이중 해제 검사) |
 
 ## 반드시 지킬 규칙
 1. **스레드 경계**: 엔진 객체(Actor, Level)는 엔진 메인 스레드에서만 수정한다. Room 상태는 Room JobQueue 안에서만 수정한다.
