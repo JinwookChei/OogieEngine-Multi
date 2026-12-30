@@ -39,7 +39,7 @@ void* Memory::Allocate(Int32 size)
 	{
 		// 데이터 주소의 16바이트 정렬을 지키려고 같은 정렬로 받는다
 		// aligned_alloc은 크기가 정렬의 배수여야 하므로 올려서 요청한다 (USize로 계산해 Int32를 넘지 않는다)
-		const USize alignment = SLIST_ALIGNMENT;
+		const USize alignment = BLOCK_ALIGNMENT;
 		const USize requestSize = (blockSize + alignment - 1) / alignment * alignment;
 		pHeader = static_cast<MemoryHeader*>(std::aligned_alloc(alignment, requestSize));
 		ASSERT_CRASH(pHeader != nullptr);

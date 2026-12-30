@@ -85,7 +85,7 @@ private:
 /*
 		[Lock 매크로]
 		클래스 멤버로 USE_LOCK을 선언하고, 멤버 함수 안에서 READ_LOCK / WRITE_LOCK을 쓴다.
-		pName은 typeid(this).name()으로 클래스 이름이 자동으로 들어간다.
+		pName은 typeid(this).name()으로 클래스 이름이 자동으로 들어간다. GCC는 줄인 이름을 준다 (GameRoom → P8GameRoom).
 		⚠️ 같은 스코프에서 READ_LOCK 다음에 WRITE_LOCK을 쓰면 Read → Write 셀프 데드락 (타임아웃 크래시)
 */
 #define USE_MANY_LOCKS(count)   Lock locks_[count];

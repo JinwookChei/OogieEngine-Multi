@@ -9,8 +9,8 @@
 				공개 헤더(Memory.h)에서 include하지 않아서 풀의 내부 구조가 바깥(GameServer)으로 퍼지지 않게 한다.
 */
 
-// 블록과 데이터 주소의 정렬. x64 malloc과 같은 16바이트
-constexpr Int32 SLIST_ALIGNMENT = 16;
+// 블록과 데이터 주소의 정렬. x64 Linux의 malloc과 같은 16바이트
+constexpr Int32 BLOCK_ALIGNMENT = 16;
 
 /*
 				[MemoryHeader]
@@ -20,7 +20,7 @@ constexpr Int32 SLIST_ALIGNMENT = 16;
 				- 사용 중  : allocSize_에 헤더 포함 블록 크기를 적어 둔다 → 해제할 때 포인터만 받아도 어느 풀로 돌려보낼지 안다
 				- 풀 안에서: SListNode의 pNext_로 다음 빈 블록을 가리킨다 → 노드를 따로 만들지 않는 연결 리스트
 */
-struct alignas(SLIST_ALIGNMENT) MemoryHeader : public SListNode
+struct alignas(BLOCK_ALIGNMENT) MemoryHeader : public SListNode
 {
 	explicit MemoryHeader(Int32 size) : allocSize_(size) {}
 
@@ -41,7 +41,7 @@ struct alignas(SLIST_ALIGNMENT) MemoryHeader : public SListNode
 };
 
 // 데이터 시작 주소(pHeader + 1)도 16바이트 정렬이 되려면 헤더 크기가 16의 배수여야 한다
-STATIC_ASSERT(sizeof(MemoryHeader) % SLIST_ALIGNMENT == 0, "MemoryHeader size must be a multiple of SLIST_ALIGNMENT");
+STATIC_ASSERT(sizeof(MemoryHeader) % BLOCK_ALIGNMENT == 0, "MemoryHeader size must be a multiple of BLOCK_ALIGNMENT");
 
 
 // 풀이 빈 블록을 다루는 방법. MemoryPool::Create에서 고른다

@@ -7,7 +7,7 @@
 #include "DeadLockProfiler.h"
 
 
-void Lock::WriteLock(const char* pName)
+void Lock::WriteLock([[maybe_unused]] const char* pName)
 {
 #ifdef _DEBUG
 	GDeadLockProfiler->PushLock(pName);
@@ -50,7 +50,7 @@ void Lock::WriteLock(const char* pName)
 	}
 }
 
-void Lock::WriteUnlock(const char* pName)
+void Lock::WriteUnlock([[maybe_unused]] const char* pName)
 {
 #ifdef _DEBUG
 	GDeadLockProfiler->PopLock(pName);
@@ -108,10 +108,10 @@ void Lock::WriteUnlock(const char* pName)
 	X의 CAS 먼저 성공 → lockFlag_ = 3
 	Y의 CAS: 실제값(3) != expected(2) → 실패
 	Y가 다시 시도: expected = 3, desired = 4 → 성공 → lockFlag_ = 4
-	그냥 fetch_add(1)을 쓰지 않고 CAS  . "Write 소유자가 없는지 확인"과
+	그냥 fetch_add(1)을 쓰지 않고 CAS를 쓰는 이유는 "Write 소유자가 없는지 확인"과
 	"+1"을 한 번에 원자적으로 처리해야 하기 때문입니다. fetch_add는 조건 없이 무조건 더하므로, Write 중에도 Read 카운트를 올려 버립니다.
 */
-void Lock::ReadLock(const char* pName)
+void Lock::ReadLock([[maybe_unused]] const char* pName)
 {
 #ifdef _DEBUG
 	GDeadLockProfiler->PushLock(pName);
@@ -146,7 +146,7 @@ void Lock::ReadLock(const char* pName)
 	}
 }
 
-void Lock::ReadUnlock(const char* pName)
+void Lock::ReadUnlock([[maybe_unused]] const char* pName)
 {
 #ifdef _DEBUG
 	GDeadLockProfiler->PopLock(pName);

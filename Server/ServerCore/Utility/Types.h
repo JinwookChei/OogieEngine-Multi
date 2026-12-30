@@ -47,7 +47,7 @@ using LockGuard = std::lock_guard<std::mutex>;
 	[shared_ptr]
 */
 #define USING_SHARED_PTR(name)  using name##Ref = std::shared_ptr<class name>;
-// 실제 별칭(IocpCoreRef, SessionRef ...)은 해당 클래스를 만들 때 여기에 추가한다.
+// 실제 별칭(EpollCoreRef, SessionRef ...)은 해당 클래스를 만들 때 여기에 추가한다.
 
 
 /*

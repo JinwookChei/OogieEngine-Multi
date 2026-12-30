@@ -2,7 +2,6 @@
 #include <new>
 #include <vector>
 #include <utility>
-#include <cstddef>
 #include <memory>
 #include "CoreMacro.h"
 #include "Types.h"
@@ -40,8 +39,9 @@ private:
 template<typename Type, typename... Args>
 Type* xnew(Args&&... args)
 {
-	// 할당기들은 16바이트 정렬을 준다 (x64 malloc, StompAllocator). 확실히 만족하는 max_align_t(MSVC는 8) 이하 정렬만 허용하고, 그보다 큰 정렬을 요구하는 타입은 컴파일 단계에서 막는다
-	STATIC_ASSERT(alignof(Type) <= alignof(std::max_align_t), "over-aligned type is not supported");
+	// 모든 할당기는 16바이트 정렬을 준다 (StompAllocator, PoolAllocator).
+	// 그보다 큰 정렬을 요구하는 타입은 주소가 맞지 않을 수 있으므로 컴파일 단계에서 막는다
+	STATIC_ASSERT(alignof(Type) <= 16, "over-aligned type is not supported");
 
 	// ① 메모리만 확보
 	Type* pMemory = static_cast<Type*>(DefaultAllocator::Alloc(static_cast<Int32>(sizeof(Type))));

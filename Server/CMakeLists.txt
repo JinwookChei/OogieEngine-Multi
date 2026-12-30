@@ -45,7 +45,7 @@ target_include_directories(ServerCore PUBLIC
 # atomic: 16바이트 CAS(LockFreeStack의 주소 + 순번)를 제공하는 libatomic
 target_link_libraries(ServerCore PUBLIC Threads::Threads atomic)
 target_compile_options(ServerCore PUBLIC -Wall -Wextra)
-# 코드가 쓰는 _DEBUG는 MSVC가 정해 주던 이름이라 Debug 구성에서 직접 정의한다
+# 코드가 쓰는 _DEBUG는 GCC가 정의해 주지 않으므로 Debug 구성에서 직접 정의한다
 target_compile_definitions(ServerCore PUBLIC $<$<CONFIG:Debug>:_DEBUG>)
 
 # ---------- 실행 파일 ----------

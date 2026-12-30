@@ -434,7 +434,7 @@ static bool IsWriteBlocked(Int8* pAddress)
 
 	if (pid == 0)
 	{
-		// 자식: 크래시 덤프를 남기지 않도록 SIGSEGV를 받으면 정해 둔 코드로 끝낸다
+		// 자식: 코어 덤프를 남기지 않도록 SIGSEGV를 받으면 정해 둔 코드로 끝낸다
 		::signal(SIGSEGV, [](int) { ::_exit(EXIT_BLOCKED); });
 
 		// volatile: 컴파일러가 쓰기를 지우지 못하게 한다
@@ -528,7 +528,7 @@ void MemoryHeaderAttachDetach()
 	constexpr Int32 DATA_SIZE = 64;
 	const Int32 headerSize = static_cast<Int32>(sizeof(MemoryHeader));
 
-	// 블록 = [MemoryHeader][Data 64B]. malloc은 16바이트 정렬을 주므로 SLIST 조건을 만족한다
+	// 블록 = [MemoryHeader][Data 64B]. malloc은 16바이트 정렬을 주므로 MemoryHeader의 정렬 조건을 만족한다
 	void* pMemory = BaseAllocator::Alloc(headerSize + DATA_SIZE);
 	MemoryHeader* pBlock = static_cast<MemoryHeader*>(pMemory);
 	void* pData = MemoryHeader::AttachHeader(pBlock, DATA_SIZE);
@@ -538,7 +538,7 @@ void MemoryHeaderAttachDetach()
 	const bool offsetOk = (offset == headerSize);
 
 	// 2) 데이터 주소도 16바이트 정렬
-	const bool aligned = (reinterpret_cast<UIntPtr>(pData) % SLIST_ALIGNMENT == 0);
+	const bool aligned = (reinterpret_cast<UIntPtr>(pData) % BLOCK_ALIGNMENT == 0);
 
 	// 3) 데이터 영역 전체에 써도 헤더가 그대로인지 (데이터가 헤더를 덮지 않는다)
 	Int8* pBytes = static_cast<Int8*>(pData);
@@ -575,7 +575,7 @@ void MemoryPoolReuse()
 	// 1) 처음 Pop: 풀이 비어 있으므로 새로 할당된다
 	MemoryHeader* pFirst = pool.Pop();
 	void* pData = MemoryHeader::AttachHeader(pFirst, blockSize);
-	const bool aligned = (reinterpret_cast<UIntPtr>(pFirst) % SLIST_ALIGNMENT == 0);
+	const bool aligned = (reinterpret_cast<UIntPtr>(pFirst) % BLOCK_ALIGNMENT == 0);
 	const bool countAfterPop = (pool.GetUseCount() == 1 && pool.GetReserveCount() == 0);
 
 	// 2) Push: 해제하지 않고 풀에 보관된다
@@ -609,7 +609,7 @@ void MallocMemoryPoolNoReserve()
 	// 1) Pop: 16바이트로 정렬된 블록을 새로 받고 사용 중으로 센다
 	MemoryHeader* pBlock = pPool->Pop();
 	MemoryHeader::AttachHeader(pBlock, blockSize);
-	const bool aligned = (reinterpret_cast<UIntPtr>(pBlock) % SLIST_ALIGNMENT == 0);
+	const bool aligned = (reinterpret_cast<UIntPtr>(pBlock) % BLOCK_ALIGNMENT == 0);
 	const bool countAfterPop = (pPool->GetUseCount() == 1 && pPool->GetReserveCount() == 0);
 
 	// 2) Push: 보관하지 않고 바로 해제하므로 reserve도 0이다
@@ -715,7 +715,7 @@ void MemoryAllocReuse()
 
 	// 1) 할당: 데이터 주소는 16바이트 정렬이고, 헤더에는 헤더 포함 블록 크기가 적혀 있어야 한다
 	void* pFirst = GMemory->Allocate(DATA_SIZE);
-	const bool aligned = (reinterpret_cast<UIntPtr>(pFirst) % SLIST_ALIGNMENT == 0);
+	const bool aligned = (reinterpret_cast<UIntPtr>(pFirst) % BLOCK_ALIGNMENT == 0);
 	const Int32 expectedBlockSize = DATA_SIZE + static_cast<Int32>(sizeof(MemoryHeader));
 	const bool headerOk = (MemoryHeader::DetachHeader(pFirst)->allocSize_ == expectedBlockSize);
 
@@ -752,7 +752,7 @@ void MemoryBoundarySizes()
 	for (Int32 size : sizes)
 	{
 		void* pPtr = GMemory->Allocate(size);
-		const bool aligned = (reinterpret_cast<UIntPtr>(pPtr) % SLIST_ALIGNMENT == 0);
+		const bool aligned = (reinterpret_cast<UIntPtr>(pPtr) % BLOCK_ALIGNMENT == 0);
 
 		// 받은 메모리 전체를 쓰고 다시 읽는다
 		Int8* pBytes = static_cast<Int8*>(pPtr);
@@ -845,7 +845,7 @@ void PoolAllocatorAllocFree()
 
 	// 1) 할당: 16바이트 정렬
 	void* pFirst = PoolAllocator::Alloc(DATA_SIZE);
-	const bool aligned = (reinterpret_cast<UIntPtr>(pFirst) % SLIST_ALIGNMENT == 0);
+	const bool aligned = (reinterpret_cast<UIntPtr>(pFirst) % BLOCK_ALIGNMENT == 0);
 
 	// 2) 받은 메모리 전체를 쓰고 다시 읽는다
 	Int8* pBytes = static_cast<Int8*>(pFirst);
@@ -1013,7 +1013,7 @@ void StlAllocatorAllocFree()
 
 	// 1) 10개 분량 할당: 16바이트 정렬
 	Int32* pValues = allocator.allocate(COUNT);
-	const bool aligned = (reinterpret_cast<UIntPtr>(pValues) % SLIST_ALIGNMENT == 0);
+	const bool aligned = (reinterpret_cast<UIntPtr>(pValues) % BLOCK_ALIGNMENT == 0);
 
 	// 2) 받은 10칸을 모두 쓰고 다시 읽는다
 	for (Int32 i = 0; i < COUNT; ++i)
@@ -1240,7 +1240,7 @@ void ObjectPoolPopPush()
 #endif
 
 	// 2) Push: 소멸자가 한 번 호출되어야 한다
-	MemoryTestKnight* pFirstAddr = pKnight;
+	[[maybe_unused]] MemoryTestKnight* pFirstAddr = pKnight;
 	ObjectPool<MemoryTestKnight>::Push(pKnight);
 	if (MemoryTestKnight::SDestructCount != 1)
 	{
@@ -1388,7 +1388,7 @@ void ObjectPoolMakeShared()
 
 	// 3) weak_ptr을 남긴 채 마지막 SharedPtr를 놓는다 → 삭제자(Push)가 불려 소멸자 1회
 	std::weak_ptr<MemoryTestKnight> weak = pKnight;
-	MemoryTestKnight* pFirstAddr = pKnight.get();
+	[[maybe_unused]] MemoryTestKnight* pFirstAddr = pKnight.get();
 	pKnight.reset();
 	if (MemoryTestKnight::SDestructCount != 1 || weak.expired() == false)
 	{

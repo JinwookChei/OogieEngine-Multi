@@ -62,7 +62,7 @@ MemoryHeader* MemoryPool::Pop()
 MemoryHeader* MemoryPool::AllocateBlock() const
 {
 	// aligned_alloc은 크기가 정렬의 배수여야 하므로 올려서 요청한다
-	const USize alignment = SLIST_ALIGNMENT;
+	const USize alignment = BLOCK_ALIGNMENT;
 	const USize requestSize = (allocSize_ + alignment - 1) / alignment * alignment;
 	MemoryHeader* pBlock = static_cast<MemoryHeader*>(std::aligned_alloc(alignment, requestSize));
 	ASSERT_CRASH(pBlock != nullptr);
