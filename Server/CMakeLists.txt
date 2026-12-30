@@ -17,15 +17,15 @@ find_package(Threads REQUIRED)
 # 새 .cpp를 만들면 아래 목록에 추가한다
 add_library(ServerCore STATIC
     ServerCore/Container/LockFreeStack.cpp
-    ServerCore/Memory/Allocator.cpp
+    ServerCore/Memory/Allocator/Allocator.cpp
     ServerCore/Core/CoreGlobal.cpp
-    ServerCore/TLS/CoreTLS.cpp
+    ServerCore/Thread/TLS/CoreTLS.cpp
     ServerCore/Lock/DeadLockProfiler.cpp
     ServerCore/Lock/Lock.cpp
-    ServerCore/Memory/Memory.cpp
-    ServerCore/Memory/MemoryPool.cpp
-    ServerCore/Memory/MutexMemoryPool.cpp
-    ServerCore/Memory/ObjectPool.cpp
+    ServerCore/Memory/Pool/Memory.cpp
+    ServerCore/Memory/Pool/MemoryPool.cpp
+    ServerCore/Memory/Pool/MutexMemoryPool.cpp
+    ServerCore/Memory/Pool/ObjectPool.cpp
     ServerCore/Thread/ThreadManager.cpp
     ServerCore/Utility/Types.cpp
 )
@@ -35,10 +35,11 @@ target_include_directories(ServerCore PUBLIC
     ServerCore/Container
     ServerCore/Core
     ServerCore/Lock
-    ServerCore/Memory
+    ServerCore/Memory/Allocator
+    ServerCore/Memory/Pool
     ServerCore/PCH
-    ServerCore/TLS
     ServerCore/Thread
+    ServerCore/Thread/TLS
     ServerCore/Utility
 )
 # atomic: 16바이트 CAS(LockFreeStack의 주소 + 순번)를 제공하는 libatomic
