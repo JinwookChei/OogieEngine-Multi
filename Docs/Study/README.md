@@ -30,8 +30,8 @@ DummyClient (exe)                                   ├─ CoreMacro.h    (CRASH
                                                     ├─ CoreTLS.h      (LThreadId, LLockStack)
        libServerCore.a (static) ◀──link──           ├─ CoreGlobal.h   (GThreadManager, GDeadLockProfiler, GMemory)
                                                     ├─ Lock.h         (RW SpinLock, LockGuard, USE_LOCK)
-                                                    ├─ Memory.h       (xnew / xdelete, StlAllocator, MakeShared → Allocator.h)
-                                                    └─ Container.h    (Vector, List, Map, HashMap, String ... = StlAllocator 별칭)
+                                                    ├─ Memory.h       (xnew / xdelete, MakeShared → StlAllocator.h → Allocator.h)
+                                                    └─ Container.h    (Vector, List, Map, HashMap, String ... = StlAllocator 별칭 → StlAllocator.h)
         ObjectPool.h  : 필요한 곳에서 직접 include (타입 전용 풀)
         MemoryPool.h  : ServerCore 내부 전용
 

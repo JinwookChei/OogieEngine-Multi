@@ -45,6 +45,8 @@
 ```
 Client/             OogieEngine (VS2022, x64, C++17) — OogieEngine.sln, 시작 프로젝트: Content
 Server/             OogieEngine_Server (Ubuntu, CMake, C++17) — ServerCore / GameServer / DummyClient
+                    ServerCore: Core / Lock / Memory / PCH / TLS / Thread / Utility
+                    GameServer: Benchmark / PCH / Test,  DummyClient: PCH  (main 파일은 프로젝트 폴더 바로 아래)
 MMOServer_example/  강의 소스 (참고용, git 제외)
 Plan.md             로드맵 + 할 일 체크리스트
 Docs/Study/         학습 정리 문서 (Notion 가져오기용 Markdown, Phase별)
@@ -96,7 +98,7 @@ Docs/Diagrams/      학습용 인터랙티브 다이어그램 (HTML, Phase별, s
 | 항목 | 결정 |
 |---|---|
 | 네트워크 | Linux epoll + TCP (UDP는 Phase 8에서 이동 패킷 대상으로 실험, io_uring도 Phase 8에서 비교) |
-| 서버 구조 | 강의와 동일하게 ServerCore / GameServer / DummyClient, **x64 단일 구성**. ServerCore는 **Linux 전용**. 빌드는 `Server/CMakeLists.txt` (새 `.cpp`는 목록에 추가). `_DEBUG`는 CMake가 Debug 구성에서 정의한다 |
+| 서버 구조 | 강의와 동일하게 ServerCore / GameServer / DummyClient, **x64 단일 구성**. ServerCore는 **Linux 전용**. 빌드는 `Server/CMakeLists.txt` (새 `.cpp`는 목록에, 새 폴더는 `target_include_directories`에 추가. `#include`에는 폴더 이름을 쓰지 않는다). `_DEBUG`는 CMake가 Debug 구성에서 정의한다 |
 | 직렬화 | Protobuf 3.17.2 + PacketGenerator |
 | 이동 권한 | 1단계: 클라이언트가 이동 → 서버가 속도/거리 검증 → 다른 유저에게 브로드캐스트, 원격 캐릭터는 보간. 2단계(선택): 서버 시뮬레이션 + 클라 예측/보정 |
 | 서버 틱 | Room `Update()` 100ms (DoTimer로 재예약) |
@@ -105,7 +107,7 @@ Docs/Diagrams/      학습용 인터랙티브 다이어그램 (HTML, Phase별, s
 | 인코딩 | 서버 신규 파일은 UTF-8(BOM), 클라 기존 파일은 CP949 유지 |
 | 테스트 코드 위치 | `main`이 있는 파일(`GameServer.cpp` 등)에 테스트를 직접 쓰지 않는다. 각 프로젝트의 `Test.h`/`Test.cpp`에 테스트 함수를 만들고 `main`에서 호출만 한다 |
 | 서버 네이밍 | **멤버 변수는 뒤에 `_`** (`lock_`, `threads_`) — 강의의 앞 `_`(`_lock`) 대신 OogieEngine과 통일. 전역 `G`, TLS `L`, 함수 안 static `S` 접두사. **포인터 변수(멤버, 지역, 파라미터)는 맨 앞에 소문자 `p`** (`MemoryPool* pPool`, `void* pPtr`, `const char* pName_`) — OogieEngine과 통일. 스마트 포인터도 붙인다 (`shared_ptr<GameSession> pSession`). 포인터를 담는 컨테이너, 배열은 붙이지 않는다 (`pools_`, `poolTable_`). 강의 코드를 옮길 때 예시 코드도 이 규칙으로 바꿔 제시한다 |
-| 서버 데이터 타입 | 정수, 포인터, 동기화 타입은 **`ServerCore/Types.h`의 별칭**(`Int32`, `UInt64`, `UIntPtr`, `USize`(= `std::size_t`, STL 할당기 규약 등 크기 인자), `SharedPtr<T>`, `Atomic<T>` 등, 타입 별칭은 PascalCase. 2026-11-11 `int32` → `Int32`로 이름 변경)을 쓴다. `std::int32_t`, `std::uintptr_t`, `std::size_t`, `std::shared_ptr`를 직접 쓰지 않는다. **Types.h에 없는 새 타입이 필요하면 추가하기 전에 사용자에게 먼저 묻는다** |
+| 서버 데이터 타입 | 정수, 포인터, 동기화 타입은 **`ServerCore/Utility/Types.h`의 별칭**(`Int32`, `UInt64`, `UIntPtr`, `USize`(= `std::size_t`, STL 할당기 규약 등 크기 인자), `SharedPtr<T>`, `Atomic<T>` 등, 타입 별칭은 PascalCase. 2026-11-11 `int32` → `Int32`로 이름 변경)을 쓴다. `std::int32_t`, `std::uintptr_t`, `std::size_t`, `std::shared_ptr`를 직접 쓰지 않는다. **Types.h에 없는 새 타입이 필요하면 추가하기 전에 사용자에게 먼저 묻는다** |
 | 시스템 헤더 범위 | `CorePch.h`와 공개 헤더(`Memory.h` 등)에는 `<sys/mman.h>`, `<sys/epoll.h>` 같은 OS 헤더를 되도록 넣지 않고 `.cpp`에서 include한다. `MemoryPool.h`는 **ServerCore 내부 전용**으로 두고 필요한 `.cpp`에서만 include한다 (테스트 파일도 직접 include) |
 | 메모리 블록 규칙 | 모든 할당기는 **16바이트 정렬**을 준다 (x64 malloc, StompAllocator, MemoryPool). `alignof(std::max_align_t)`는 컴파일러마다 다르므로(MSVC 8) 기준으로 쓰지 않는다. `MemoryHeader::allocSize_`는 **헤더 포함 블록 크기**, 풀 안에서는 0 (이중 해제 검사) |
 

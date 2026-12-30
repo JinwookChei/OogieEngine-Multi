@@ -53,7 +53,7 @@ description: Docs/Study 학습 정리 문서(Phase별 Markdown + README)를 작�
 ### 📖 개념          (여러 개면 "📖 개념 1 — <소제목>")
 ### 🧱 핵심 코드
 ### ⚠️ 겪은 실수
-### 🧪 테스트 (`GameServer/Test.cpp`)   (테스트가 있을 때)
+### 🧪 테스트 (`GameServer/Test/Test.cpp`)   (테스트가 있을 때)
 ### 🧩 복습 질문
 
 ---

@@ -75,7 +75,7 @@ ASSERT_CRASH(res == 0);
 
 > 💡 뒤의 두 실수는 시스템 콜의 반환값을 검사하는 `ASSERT_CRASH`가 바로 잡아냈다.
 
-### 🧪 테스트 (`GameServer/Test.cpp`)
+### 🧪 테스트 (`GameServer/Test/Test.cpp`)
 | 함수 | 확인 | 기대 결과 |
 |---|---|---|
 | `StompNoLeak` | 5000바이트 할당/해제 1000번 전후의 가상 메모리 페이지 수(`/proc/self/statm`) 비교 | `OK` (Debug/Release) |

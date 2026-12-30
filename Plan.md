@@ -22,7 +22,7 @@
 - Phase 1-3까지는 없음. Phase 1-3 Step 6-2 Q1·Q2, Step 8-2 Q1·Q2는 2026-11-18 해설 요청으로 Claude가 `💬 해설` 기록
 - 그 외 없음. Phase 1-2 Step 3~6, Phase 1-3 Step 1~2의 미답변 질문은 2026-10-28 사용자 요청으로 Claude가 해설을 채움 (학습 정리 문서의 `💬 (해설 요청)`)
 
-**테스트 현황** (`GameServer/Test.cpp`, Step 4·6에서 사용자 요청으로 Claude가 작성)
+**테스트 현황** (`GameServer/Test/Test.cpp`, Step 4·6에서 사용자 요청으로 Claude가 작성)
 - 정상: `LockReentrancy`, `LockContention`, `NoCycleLock`, `XnewXdelete`, `StompAllocFree`, `StompNoLeak`, `StompGuardPage`, `MemoryHeaderAttachDetach`, `MemoryPoolReuse`, `MemoryPoolConcurrent`, `MemoryAllocReuse`, `MemoryBoundarySizes`, `MemoryConcurrent`, `PoolAllocatorAllocFree`, `MakeSharedRefCount`, `StlAllocatorAllocFree`, `StlAllocatorContainers`, `ContainerAliases`, `ContainerString`, `ObjectPoolPopPush`, `ObjectPoolConcurrent`, `ObjectPoolMakeShared` → Debug/Release 모두 통과 (ObjectPool의 재사용/useCount 검사는 Release만). `XnewPoolReuse`, `MakeSharedPoolReuse`, `MakeSharedWeakHoldsBlock` → Release 통과, Debug는 SKIP
 - `CrashStompUseAfterFree`(Debug만 AV), `CrashStompOverflow`(Debug/Release 모두 AV) → 사용자 확인 완료 (2026-10-27)
 - `CrashMemoryPoolDoublePush`(ASSERT_CRASH, Debug/Release) → 사용자 확인 완료 (2026-10-28)
@@ -36,7 +36,7 @@
 1. **Phase L Step L-3**: Mutex 버전 성능을 먼저 잰 뒤, 직접 만든 lock-free 스택으로 교체하고 일반 할당(`malloc`, `new`)과 비교 검증한다
 2. **Phase L Step L-4**: 정리 후 Phase 1-4 Step 1 `SocketUtils`(Linux 소켓)로 간다
 
-**테스트 코드 규칙**: 테스트는 `GameServer/Test.h`/`Test.cpp`에 함수로 작성하고 `main`에서 호출만 한다. Claude는 테스트 코드를 주지 않고 지시만, 힌트 요청 시에만 코드 조각. **사용자가 "테스트를 작성해 달라"고 요청하면** Claude가 작성하고 Debug/Release 빌드·실행으로 확인한다 (Step 2, 3-1, 3-2는 요청으로 Claude가 작성). 지시할 때는 **테스트 함수 이름과 보조 클래스 이름을 먼저 정해서** 준다. 정상 테스트는 `main`에서 항상 켜 두고, 크래시 테스트(`Crash` 접두사)만 주석으로 둔다. 테스트는 값을 출력만 하지 않고 코드가 비교해서 `OK`/`FAIL`을 낸다.
+**테스트 코드 규칙**: 테스트는 `GameServer/Test/Test.h`/`Test.cpp`에 함수로 작성하고 `main`에서 호출만 한다. Claude는 테스트 코드를 주지 않고 지시만, 힌트 요청 시에만 코드 조각. **사용자가 "테스트를 작성해 달라"고 요청하면** Claude가 작성하고 Debug/Release 빌드·실행으로 확인한다 (Step 2, 3-1, 3-2는 요청으로 Claude가 작성). 지시할 때는 **테스트 함수 이름과 보조 클래스 이름을 먼저 정해서** 준다. 정상 테스트는 `main`에서 항상 켜 두고, 크래시 테스트(`Crash` 접두사)만 주석으로 둔다. 테스트는 값을 출력만 하지 않고 코드가 비교해서 `OK`/`FAIL`을 낸다.
 
 **참고**: `CoreGlobal`은 전역 객체가 아니라 `main` 첫 줄의 지역 객체로 생성한다 (정적 lib .obj 누락 방지, 초기화 시점 제어). 클라이언트에서는 `NetworkManager` 멤버로 둔다.
 
@@ -149,6 +149,13 @@ Phase 9  포트폴리오 정리
 - [ ] Step L-3 `MemoryPool`: lock-free 스택 (CAS, ABA 문제, 순번 태그)
   - ⚠️ 교체하기 **전에** 아래 비교 검증의 Mutex 버전 수치를 먼저 재 둔다 (교체하면 다시 재기 번거롭다)
 - [ ] Step L-3 비교 검증: **일반 할당 vs 직접 만든 `MemoryPool`** (2026-12-29 사용자 요청, 포트폴리오용)
+  - [x] L-3-1 스레드 1개, 64바이트, 바로 해제 (`GameServer/Benchmark/Benchmark.cpp`, 요청으로 Claude가 작성). 2026-12-29 5회 실행: `malloc` 약 10~11ns, Mutex 풀 약 50~54ns → **스레드 하나에서는 Mutex 풀이 약 5배 느림**. 환경: i5-10210U, Ubuntu 22.04 (커널 5.19), g++ 11.3, Release, CPU governor powersave
+  - [x] L-3-2 스레드 1, 2, 4, 8개 (요청으로 Claude가 작성, 실행: `./GameServer bench`). 2026-12-29 3회 실행의 중앙값, 전체 처리량(백만 회/초). ThreadSanitizer 경고 0
+    - `malloc`: 87 / 172 / 286 / 263
+    - Mutex 풀: 19 / 5.0 / 4.2 / 3.3 → **스레드를 늘리면 오히려 느려진다.** 8개에서 `malloc`의 약 1/80
+    - 할당과 해제만 쉬지 않고 반복하는, 경쟁이 가장 심한 조건이다. CPU는 물리 코어 4개(논리 8개)
+    - ⚠️ 같은 날 밤 폴더를 옮긴 뒤 2회 다시 재니 처리량이 전반적으로 낮았다 (스레드 8개: `malloc` 171~173, Mutex 풀 2.3). 코드 내용은 같다. 원인은 확인하지 않았다 → L-3-3에서는 Mutex 풀과 lock-free 풀을 **같은 시간대에 번갈아** 재서 비교한다
+  - [ ] L-3-3 lock-free 스택 구현 → 같은 조건으로 다시 측정
   - 목적: "풀을 만들었다"가 아니라 "일반 할당과 비교해 보고 선택했다"를 숫자로 보인다. 풀이 더 느린 구간이 나와도 그대로 기록한다
   - 비교 대상: ① `malloc`/`free` ② `new`/`delete` ③ Mutex `MemoryPool` ④ lock-free `MemoryPool` ⑤ `xnew`/`xdelete`(크기별 풀 전체 경로)
   - 바꿔 볼 조건
@@ -190,9 +197,9 @@ Phase 9  포트폴리오 정리
 
 ### 1-3. 메모리
 - [x] Step 1 `BaseAllocator` + `xnew`/`xdelete` (`Memory.h`, placement new, 완벽 전달) — 🔧 nullptr 검사, 정렬 `STATIC_ASSERT`, 테스트 `XnewXdelete`
-- [x] Step 2 `StompAllocator` (VirtualAlloc, 페이지 끝 배치, 16바이트 정렬) + `Memory.h` `DefaultAllocator`(Debug만 Stomp) — 🔧 강의 결함 #5, 테스트 `StompAllocFree` / `CrashStompUseAfterFree` / `CrashStompOverflow`
+- [x] Step 2 `StompAllocator` (VirtualAlloc, 페이지 끝 배치, 16바이트 정렬) + `DefaultAllocator`(Debug만 Stomp, 2026-12-30 `Memory.h` → `Allocator.h`로 이동) — 🔧 강의 결함 #5, 테스트 `StompAllocFree` / `CrashStompUseAfterFree` / `CrashStompOverflow`
 - [x] Step 4-2 `PoolAllocator` (Release의 `DefaultAllocator` 교체, Debug는 Stomp 유지) — 🔧 `nullptr` 해제 규칙 통일, 테스트 `PoolAllocatorAllocFree` / `XnewPoolReuse`
-- [x] Step 6-1 `StlAllocator` (`DefaultAllocator` 사용, rebind 변환 생성자, `USize` 별칭) — 🔧 넘침 검사, 정렬 검사, 테스트 `StlAllocatorAllocFree` / `StlAllocatorContainers`
+- [x] Step 6-1 `StlAllocator` (2026-12-30 `Memory.h`에서 `StlAllocator.h`로 분리, `DefaultAllocator` 사용, rebind 변환 생성자, `USize` 별칭) — 🔧 넘침 검사, 정렬 검사, 테스트 `StlAllocatorAllocFree` / `StlAllocatorContainers`
 - [x] Step 6-2 `MakeShared` → `std::allocate_shared` + `StlAllocator` (컨트롤 블록 + 객체 한 번에) — 테스트 `MakeSharedPoolReuse`(수정) / `MakeSharedWeakHoldsBlock`(신규)
 - [x] Step 3-1 `MemoryHeader` (`MemoryPool.h`, SLIST_ENTRY 상속, 16바이트 정렬 `STATIC_ASSERT`, 내부 전용 헤더) — 테스트 `MemoryHeaderAttachDetach`
 - [x] Step 3-2 `MemoryPool` (SLIST lock-free Push/Pop, 사용/예약 카운트) — 🔧 이중 Push 검사, 테스트 `MemoryPoolReuse` / `MemoryPoolConcurrent` / `CrashMemoryPoolDoublePush`
@@ -422,7 +429,7 @@ ClientA            GameServer(Room)            ClientB(기존 유저)
 | 실험 | 답하려는 질문 | 하는 때 | 상태 |
 |---|---|---|---|
 | `StompAllocator` 가드 페이지 전후 | OS를 옮기면 메모리 검사 도구가 그대로 동작하는가? | Phase L Step L-2 | ✅ 측정 완료: 오버플로 검출 1/100 → 100/100, 누수 1000페이지 → 0. 고치기 전에도 기존 테스트는 전부 통과했다 |
-| 일반 할당 vs `MemoryPool` | 직접 만든 풀은 언제 유리하고 언제 불리한가? | Phase L Step L-3 | 계획됨. lock-free로 바꾸기 전에 Mutex 버전부터 측정 |
+| 일반 할당 vs `MemoryPool` | 직접 만든 풀은 언제 유리하고 언제 불리한가? | Phase L Step L-3 | 🔧 진행 중. Mutex 버전 측정 완료 (스레드 1개에서 `malloc`의 약 1/5, 8개에서 약 1/80). lock-free 버전 남음 |
 
 ---
 
