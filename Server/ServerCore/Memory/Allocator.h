@@ -189,3 +189,16 @@ public:
 	static void* Alloc(Int32 size);
 	static void Release(void* pPtr);
 };
+
+/*
+		[DefaultAllocator]
+		xnew/xdelete와 StlAllocator가 쓰는 할당기. 빌드 구성에 따라 여기서 한 번만 고른다.
+		- Debug  : StompAllocator (해제 후 접근, 오버플로를 그 줄에서 크래시로 잡는다)
+		- Release: PoolAllocator  (빠르다. 크기별 풀에서 블록을 재사용한다)
+		Alloc과 Release가 항상 같은 할당기를 쓰도록 이 별칭 하나로 묶는다.
+*/
+#ifdef _DEBUG
+using DefaultAllocator = StompAllocator;
+#else
+using DefaultAllocator = PoolAllocator;
+#endif

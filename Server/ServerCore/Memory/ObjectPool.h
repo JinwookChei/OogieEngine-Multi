@@ -5,6 +5,7 @@
 #include "CoreMacro.h"
 #include "Allocator.h"
 #include "Memory.h"
+#include "StlAllocator.h"
 
 /*
 				[ObjectPool]
