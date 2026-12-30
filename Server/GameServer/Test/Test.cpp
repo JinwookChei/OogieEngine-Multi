@@ -10,6 +10,7 @@
 #include "Lock.h"
 #include "Memory.h"
 #include "MemoryPool.h"
+#include "MutexMemoryPool.h"
 #include "ObjectPool.h"
 #include "Test.h"
 
@@ -569,7 +570,7 @@ void MemoryPoolReuse()
 	constexpr Int32 DATA_SIZE = 64;
 	const Int32 blockSize = static_cast<Int32>(sizeof(MemoryHeader)) + DATA_SIZE;
 
-	MemoryPool pool(blockSize);
+	MutexMemoryPool pool(blockSize);
 
 	// 1) 처음 Pop: 풀이 비어 있으므로 새로 할당된다
 	MemoryHeader* pFirst = pool.Pop();
@@ -600,26 +601,55 @@ void MemoryPoolReuse()
 	std::cout << "[MemoryPoolReuse] OK" << std::endl;
 }
 
-void MemoryPoolConcurrent()
+void MallocMemoryPoolNoReserve()
 {
-	constexpr Int32 THREAD_COUNT = 4;
+	const Int32 blockSize = static_cast<Int32>(sizeof(MemoryHeader)) + 64;
+	MemoryPool* pPool = MemoryPool::Create(MemoryPoolType::Malloc, blockSize);
+
+	// 1) Pop: 16바이트로 정렬된 블록을 새로 받고 사용 중으로 센다
+	MemoryHeader* pBlock = pPool->Pop();
+	MemoryHeader::AttachHeader(pBlock, blockSize);
+	const bool aligned = (reinterpret_cast<UIntPtr>(pBlock) % SLIST_ALIGNMENT == 0);
+	const bool countAfterPop = (pPool->GetUseCount() == 1 && pPool->GetReserveCount() == 0);
+
+	// 2) Push: 보관하지 않고 바로 해제하므로 reserve도 0이다
+	pPool->Push(pBlock);
+	const bool countAfterPush = (pPool->GetUseCount() == 0 && pPool->GetReserveCount() == 0);
+
+	delete pPool;
+
+	if (aligned == false || countAfterPop == false || countAfterPush == false)
+	{
+		std::cout << "[MallocMemoryPoolNoReserve] FAIL : aligned " << aligned << ", countAfterPop " << countAfterPop
+			<< ", countAfterPush " << countAfterPush << std::endl;
+		return;
+	}
+
+	std::cout << "[MallocMemoryPoolNoReserve] OK" << std::endl;
+}
+
+static constexpr Int32 POOL_THREAD_COUNT = 4;
+
+// minReserve ~ maxReserve: 끝난 뒤 풀에 남아 있을 수 있는 블록 수의 범위 (보관하지 않는 풀은 0 ~ 0)
+static void RunMemoryPoolConcurrent(MemoryPoolType type, const char* pName, Int32 minReserve, Int32 maxReserve)
+{
 	constexpr Int32 REPEAT_COUNT = 10'000;
 	constexpr Int32 DATA_SIZE = 64;
 	const Int32 blockSize = static_cast<Int32>(sizeof(MemoryHeader)) + DATA_SIZE;
 
-	MemoryPool pool(blockSize);
+	MemoryPool* pPool = MemoryPool::Create(type, blockSize);
 	Atomic<Int32> badDataCount{ 0 };
 
-	for (Int32 t = 0; t < THREAD_COUNT; ++t)
+	for (Int32 t = 0; t < POOL_THREAD_COUNT; ++t)
 	{
-		GThreadManager->Launch([&pool, &badDataCount, t]()
+		GThreadManager->Launch([pPool, &badDataCount, blockSize, t]()
 			{
 				// 스레드마다 다른 값으로 채운다. 두 스레드가 같은 블록을 동시에 받으면 값이 섞인다
 				const Int8 mark = static_cast<Int8>(t + 1);
 
 				for (Int32 i = 0; i < REPEAT_COUNT; ++i)
 				{
-					MemoryHeader* pBlock = pool.Pop();
+					MemoryHeader* pBlock = pPool->Pop();
 					Int8* pBytes = static_cast<Int8*>(MemoryHeader::AttachHeader(pBlock, blockSize));
 
 					for (Int32 j = 0; j < DATA_SIZE; ++j)
@@ -633,30 +663,38 @@ void MemoryPoolConcurrent()
 						}
 					}
 
-					pool.Push(MemoryHeader::DetachHeader(pBytes));
+					pPool->Push(MemoryHeader::DetachHeader(pBytes));
 				}
 			});
 	}
 	GThreadManager->Join();
 
-	// 동시에 밖에 나가 있을 수 있는 블록은 스레드 수만큼이다 → 만들어진 블록 수(= 끝난 뒤 reserve)도 1 ~ THREAD_COUNT
-	const Int32 useCount = pool.GetUseCount();
-	const Int32 reserveCount = pool.GetReserveCount();
+	const Int32 useCount = pPool->GetUseCount();
+	const Int32 reserveCount = pPool->GetReserveCount();
+	delete pPool;
 
-	if (useCount != 0 || reserveCount < 1 || reserveCount > THREAD_COUNT || badDataCount.load() != 0)
+	if (useCount != 0 || reserveCount < minReserve || reserveCount > maxReserve || badDataCount.load() != 0)
 	{
-		std::cout << "[MemoryPoolConcurrent] FAIL : use " << useCount << " (expected 0), reserve " << reserveCount
-			<< " (expected 1 ~ " << THREAD_COUNT << "), bad data " << badDataCount.load() << " (expected 0)" << std::endl;
+		std::cout << "[MemoryPoolConcurrent " << pName << "] FAIL : use " << useCount << " (expected 0), reserve " << reserveCount
+			<< " (expected " << minReserve << " ~ " << maxReserve << "), bad data " << badDataCount.load() << " (expected 0)" << std::endl;
 		return;
 	}
 
-	std::cout << "[MemoryPoolConcurrent] OK (blocks created " << reserveCount << ")" << std::endl;
+	std::cout << "[MemoryPoolConcurrent " << pName << "] OK (reserve " << reserveCount << ")" << std::endl;
+}
+
+void MemoryPoolConcurrent()
+{
+	RunMemoryPoolConcurrent(MemoryPoolType::Malloc, "Malloc", 0, 0);
+
+	// 동시에 밖에 나가 있을 수 있는 블록은 스레드 수만큼이다 → 만들어진 블록 수(= 끝난 뒤 reserve)도 1 ~ POOL_THREAD_COUNT
+	RunMemoryPoolConcurrent(MemoryPoolType::Mutex, "Mutex", 1, POOL_THREAD_COUNT);
 }
 
 void CrashMemoryPoolDoublePush()
 {
 	const Int32 blockSize = static_cast<Int32>(sizeof(MemoryHeader)) + 64;
-	MemoryPool pool(blockSize);
+	MutexMemoryPool pool(blockSize);
 
 	MemoryHeader* pBlock = pool.Pop();
 	void* pData = MemoryHeader::AttachHeader(pBlock, blockSize);

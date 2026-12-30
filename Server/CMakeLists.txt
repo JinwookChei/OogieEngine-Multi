@@ -24,6 +24,7 @@ add_library(ServerCore STATIC
     ServerCore/Lock/Lock.cpp
     ServerCore/Memory/Memory.cpp
     ServerCore/Memory/MemoryPool.cpp
+    ServerCore/Memory/MutexMemoryPool.cpp
     ServerCore/Memory/ObjectPool.cpp
     ServerCore/Thread/ThreadManager.cpp
     ServerCore/Utility/Types.cpp

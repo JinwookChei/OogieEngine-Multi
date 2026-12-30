@@ -78,7 +78,7 @@ void Memory::AddPool(Int32 blockSize)
 	if (!pools_.empty())
 		startIndex = pools_.back()->GetAllocSize()+1;
 
-	MemoryPool* pPool = new MemoryPool(blockSize);
+	MemoryPool* pPool = MemoryPool::Create(DEFAULT_MEMORY_POOL_TYPE, blockSize);
 	pools_.push_back(pPool);
 
 	for (Int32 index = startIndex; index <= blockSize; ++index)

@@ -5,7 +5,7 @@
 ObjectPoolBase::ObjectPoolBase(Int32 dataSize)
 {
 	blockSize_ = dataSize + static_cast<Int32>(sizeof(MemoryHeader));
-	pPool_ = new MemoryPool(blockSize_);
+	pPool_ = MemoryPool::Create(DEFAULT_MEMORY_POOL_TYPE, blockSize_);
 }
 
 ObjectPoolBase::~ObjectPoolBase()

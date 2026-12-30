@@ -1,6 +1,22 @@
 ﻿#include "pch.h"
 #include "MemoryPool.h"
+#include "MallocMemoryPool.h"
+#include "MutexMemoryPool.h"
 #include <cstdlib>       // std::aligned_alloc, std::free
+
+MemoryPool* MemoryPool::Create(MemoryPoolType type, Int32 allocSize)
+{
+	switch (type)
+	{
+	case MemoryPoolType::Malloc:
+		return new MallocMemoryPool(allocSize);
+	case MemoryPoolType::Mutex:
+		return new MutexMemoryPool(allocSize);
+	}
+
+	CRASH("UNKNOWN_MEMORY_POOL_TYPE");
+	return nullptr;
+}
 
 MemoryPool::MemoryPool(Int32 allocSize) : allocSize_(allocSize)
 {
@@ -8,54 +24,29 @@ MemoryPool::MemoryPool(Int32 allocSize) : allocSize_(allocSize)
 	ASSERT_CRASH(allocSize >= static_cast<Int32>(sizeof(MemoryHeader)));
 }
 
-MemoryPool::~MemoryPool()
-{
-	// 풀에서 쉬고 있는 블록만 해제한다 (사용 중인 블록은 Push되기 전까지 풀이 알 수 없다)
-	while (pTop_ != nullptr)
-	{
-		MemoryHeader* pMemory = static_cast<MemoryHeader*>(pTop_);
-		pTop_ = pTop_->pNext_;
-		std::free(pMemory);
-	}
-}
-
 void MemoryPool::Push(MemoryHeader* pPtr)
 {
 	// 사용 중인 블록은 allocSize_ > 0이다. 0이면 이미 풀에 있는 블록을 또 넣는 것(이중 해제)
 	ASSERT_CRASH(pPtr->allocSize_ > 0);
 
-	// "풀 안에 있음" 표시
+	// "풀 안에 있음" 표시. 보관하는 순간 다른 스레드가 가져갈 수 있으므로 그 전에 적는다
 	pPtr->allocSize_ = 0;
 
-	{
-		LockGuard guard(lock_);
-		pPtr->pNext_ = pTop_;
-		pTop_ = pPtr;
-	}
+	if (PushBlock(pPtr))
+		reserveCount_.fetch_add(1);
+	else
+		FreeBlock(pPtr);
 
 	useCount_.fetch_sub(1);
-	reserveCount_.fetch_add(1);
 }
 
 MemoryHeader* MemoryPool::Pop()
 {
-	MemoryHeader* pMemory = nullptr;
-	{
-		LockGuard guard(lock_);
-		if (pTop_ != nullptr)
-		{
-			pMemory = static_cast<MemoryHeader*>(pTop_);
-			pTop_ = pTop_->pNext_;
-		}
-	}
+	MemoryHeader* pMemory = PopBlock();
 
 	if (pMemory == nullptr)
 	{
-		// 풀이 비었으면 새로 만든다. aligned_alloc은 크기가 정렬의 배수여야 하므로 올려서 요청한다
-		const USize alignment = SLIST_ALIGNMENT;
-		const USize requestSize = (allocSize_ + alignment - 1) / alignment * alignment;
-		pMemory = static_cast<MemoryHeader*>(std::aligned_alloc(alignment, requestSize));
-		ASSERT_CRASH(pMemory != nullptr);
+		pMemory = AllocateBlock();
 	}
 	else
 	{
@@ -66,4 +57,19 @@ MemoryHeader* MemoryPool::Pop()
 
 	useCount_.fetch_add(1);
 	return pMemory;
+}
+
+MemoryHeader* MemoryPool::AllocateBlock() const
+{
+	// aligned_alloc은 크기가 정렬의 배수여야 하므로 올려서 요청한다
+	const USize alignment = SLIST_ALIGNMENT;
+	const USize requestSize = (allocSize_ + alignment - 1) / alignment * alignment;
+	MemoryHeader* pBlock = static_cast<MemoryHeader*>(std::aligned_alloc(alignment, requestSize));
+	ASSERT_CRASH(pBlock != nullptr);
+	return pBlock;
+}
+
+void MemoryPool::FreeBlock(MemoryHeader* pBlock)
+{
+	std::free(pBlock);
 }

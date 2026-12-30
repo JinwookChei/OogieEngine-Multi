@@ -23,6 +23,7 @@ int main(int argc, char* argv[])
 	StompGuardPage();
 	MemoryHeaderAttachDetach();
 	MemoryPoolReuse();
+	MallocMemoryPoolNoReserve();
 	MemoryPoolConcurrent();
 	MemoryAllocReuse();
 	MemoryBoundarySizes();
@@ -44,9 +45,11 @@ int main(int argc, char* argv[])
 	if (argc > 1 && std::string(argv[1]) == "bench")
 	{
 		BenchMallocSingle();
-		BenchPoolSingle();
+		BenchPoolSingle(MemoryPoolType::Malloc, "MallocPool");
+		BenchPoolSingle(MemoryPoolType::Mutex, "MutexPool");
 		BenchMallocMulti();
-		BenchPoolMulti();
+		BenchPoolMulti(MemoryPoolType::Malloc, "MallocPool");
+		BenchPoolMulti(MemoryPoolType::Mutex, "MutexPool");
 	}
 
 	// 크래시 테스트: 하나씩 주석을 풀고 실행 → 크래시 확인 후 다시 주석 처리

@@ -62,14 +62,14 @@ void BenchMallocSingle()
 #endif // _DEBUG
 }
 
-void BenchPoolSingle()
+void BenchPoolSingle([[maybe_unused]] MemoryPoolType type, const char* pName)
 {
 #ifdef _DEBUG
-	std::cout << "[BenchPoolSingle] SKIP (Release에서만 잰다)" << std::endl;
+	std::cout << "[BenchPoolSingle " << pName << "] SKIP (Release에서만 잰다)" << std::endl;
 #else
 	// 풀의 블록에는 헤더가 앞에 붙는다
 	const Int32 blockSize = static_cast<Int32>(sizeof(MemoryHeader)) + DATA_SIZE;
-	MemoryPool pool(blockSize);
+	MemoryPool* pPool = MemoryPool::Create(type, blockSize);
 
 	std::vector<double> results;
 
@@ -80,18 +80,19 @@ void BenchPoolSingle()
 		// 맨 처음 Pop만 새로 할당하고, 그 뒤로는 같은 블록을 계속 재사용한다
 		for (Int32 i = 0; i < REPEAT_COUNT; ++i)
 		{
-			void* pData = MemoryHeader::AttachHeader(pool.Pop(), blockSize);
+			void* pData = MemoryHeader::AttachHeader(pPool->Pop(), blockSize);
 
 			*static_cast<volatile Int8*>(pData) = 1;
 
-			pool.Push(MemoryHeader::DetachHeader(pData));
+			pPool->Push(MemoryHeader::DetachHeader(pData));
 		}
 
 		const Clock::time_point end = Clock::now();
 		results.push_back(GetNsPerOp(begin, end));
 	}
 
-	PrintResult("BenchPoolSingle", results);
+	delete pPool;
+	PrintResult(pName, results);
 #endif // _DEBUG
 }
 
@@ -165,22 +166,23 @@ void BenchMallocMulti()
 #endif // _DEBUG
 }
 
-void BenchPoolMulti()
+void BenchPoolMulti([[maybe_unused]] MemoryPoolType type, const char* pName)
 {
 #ifdef _DEBUG
-	std::cout << "[BenchPoolMulti] SKIP (Release에서만 잰다)" << std::endl;
+	std::cout << "[BenchPoolMulti " << pName << "] SKIP (Release에서만 잰다)" << std::endl;
 #else
 	const Int32 blockSize = static_cast<Int32>(sizeof(MemoryHeader)) + DATA_SIZE;
-	MemoryPool pool(blockSize);
+	MemoryPool* pPool = MemoryPool::Create(type, blockSize);
 
-	RunMulti("BenchPoolMulti", [&]()
+	RunMulti(pName, [&]()
 		{
 			for (Int32 i = 0; i < MULTI_REPEAT_COUNT; ++i)
 			{
-				void* pData = MemoryHeader::AttachHeader(pool.Pop(), blockSize);
+				void* pData = MemoryHeader::AttachHeader(pPool->Pop(), blockSize);
 				*static_cast<volatile Int8*>(pData) = 1;
-				pool.Push(MemoryHeader::DetachHeader(pData));
+				pPool->Push(MemoryHeader::DetachHeader(pData));
 			}
 		});
+	delete pPool;
 #endif // _DEBUG
 }
