@@ -16,6 +16,7 @@ find_package(Threads REQUIRED)
 # ---------- ServerCore (정적 라이브러리) ----------
 # 새 .cpp를 만들면 아래 목록에 추가한다
 add_library(ServerCore STATIC
+    ServerCore/Container/LockFreeStack.cpp
     ServerCore/Memory/Allocator.cpp
     ServerCore/Core/CoreGlobal.cpp
     ServerCore/TLS/CoreTLS.cpp
@@ -30,6 +31,7 @@ add_library(ServerCore STATIC
 # PUBLIC: ServerCore를 링크하는 실행 파일에도 같은 설정이 전달된다
 # 새 폴더를 만들면 여기에 추가한다. 그래야 #include "Lock.h"처럼 폴더 이름 없이 쓸 수 있다
 target_include_directories(ServerCore PUBLIC
+    ServerCore/Container
     ServerCore/Core
     ServerCore/Lock
     ServerCore/Memory
@@ -38,7 +40,8 @@ target_include_directories(ServerCore PUBLIC
     ServerCore/Thread
     ServerCore/Utility
 )
-target_link_libraries(ServerCore PUBLIC Threads::Threads)
+# atomic: 16바이트 CAS(LockFreeStack의 주소 + 순번)를 제공하는 libatomic
+target_link_libraries(ServerCore PUBLIC Threads::Threads atomic)
 target_compile_options(ServerCore PUBLIC -Wall -Wextra)
 # 코드가 쓰는 _DEBUG는 MSVC가 정해 주던 이름이라 Debug 구성에서 직접 정의한다
 target_compile_definitions(ServerCore PUBLIC $<$<CONFIG:Debug>:_DEBUG>)

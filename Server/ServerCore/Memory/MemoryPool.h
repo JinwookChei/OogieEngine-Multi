@@ -2,6 +2,7 @@
 #include <new>
 #include "Types.h"
 #include "CoreMacro.h"
+#include "LockFreeStack.h"
 
 /*
 				MemoryPool.h는 ServerCore 내부 전용이다 (Memory.cpp, MemoryPool.cpp에서만 include).
@@ -10,12 +11,6 @@
 
 // 블록과 데이터 주소의 정렬. x64 malloc과 같은 16바이트
 constexpr Int32 SLIST_ALIGNMENT = 16;
-
-// 풀 안에서 쉬는 블록끼리 잇는 단일 연결 리스트의 노드
-struct SListNode
-{
-	SListNode* pNext_ = nullptr;
-};
 
 /*
 				[MemoryHeader]
