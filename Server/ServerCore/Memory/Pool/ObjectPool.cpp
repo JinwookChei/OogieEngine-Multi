@@ -25,8 +25,3 @@ void ObjectPoolBase::Release(void* pPtr)
 	MemoryHeader* pHeader = MemoryHeader::DetachHeader(pPtr);
 	pPool_->Push(pHeader);
 }
-
-Int32 ObjectPoolBase::GetUseCount() const
-{
-	return pPool_->GetUseCount();
-}

@@ -9,7 +9,7 @@
 class MallocMemoryPool : public MemoryPool
 {
 public:
-	explicit MallocMemoryPool(Int32 allocSize) : MemoryPool(allocSize) {}
+	MallocMemoryPool(Int32 allocSize) : MemoryPool(allocSize) {}
 
 protected:
 	// 보관하지 않으므로 부모가 바로 해제한다

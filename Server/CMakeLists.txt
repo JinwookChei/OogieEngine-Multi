@@ -22,9 +22,10 @@ add_library(ServerCore STATIC
     ServerCore/Thread/TLS/CoreTLS.cpp
     ServerCore/Lock/DeadLockProfiler.cpp
     ServerCore/Lock/Lock.cpp
-    ServerCore/Memory/Pool/Memory.cpp
+    ServerCore/Memory/Memory.cpp
     ServerCore/Memory/Pool/MemoryPool.cpp
     ServerCore/Memory/Pool/MutexMemoryPool.cpp
+    ServerCore/Memory/Pool/LockFreeMemoryPool.cpp
     ServerCore/Memory/Pool/ObjectPool.cpp
     ServerCore/Thread/ThreadManager.cpp
     ServerCore/Utility/Types.cpp
@@ -35,6 +36,7 @@ target_include_directories(ServerCore PUBLIC
     ServerCore/Container
     ServerCore/Core
     ServerCore/Lock
+    ServerCore/Memory
     ServerCore/Memory/Allocator
     ServerCore/Memory/Pool
     ServerCore/PCH

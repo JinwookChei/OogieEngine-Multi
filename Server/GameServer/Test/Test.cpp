@@ -530,7 +530,7 @@ void MemoryHeaderAttachDetach()
 
 	// 블록 = [MemoryHeader][Data 64B]. malloc은 16바이트 정렬을 주므로 MemoryHeader의 정렬 조건을 만족한다
 	void* pMemory = BaseAllocator::Alloc(headerSize + DATA_SIZE);
-	MemoryHeader* pBlock = static_cast<MemoryHeader*>(pMemory);
+	MemoryHeader* pBlock = new(pMemory) MemoryHeader(0);   // AttachHeader는 이미 만들어진 헤더에 크기만 적는다
 	void* pData = MemoryHeader::AttachHeader(pBlock, DATA_SIZE);
 
 	// 1) 데이터 주소 = 블록 시작 + 헤더 크기 (바이트 차이는 Int8*로 빼서 구한다)
@@ -565,6 +565,16 @@ void MemoryHeaderAttachDetach()
 /*
 	[Memory 테스트] MemoryPool
 */
+// 풀이 센 개수가 기대한 값인지 확인한다. 개수는 Debug에서만 세므로 Release에서는 검사하지 않고 통과시킨다
+static bool IsPoolCount([[maybe_unused]] const MemoryPool& pool, [[maybe_unused]] Int32 useCount, [[maybe_unused]] Int32 reserveCount)
+{
+#ifdef _DEBUG
+	return pool.GetUseCount() == useCount && pool.GetReserveCount() == reserveCount;
+#else
+	return true;
+#endif
+}
+
 void MemoryPoolReuse()
 {
 	constexpr Int32 DATA_SIZE = 64;
@@ -576,16 +586,16 @@ void MemoryPoolReuse()
 	MemoryHeader* pFirst = pool.Pop();
 	void* pData = MemoryHeader::AttachHeader(pFirst, blockSize);
 	const bool aligned = (reinterpret_cast<UIntPtr>(pFirst) % BLOCK_ALIGNMENT == 0);
-	const bool countAfterPop = (pool.GetUseCount() == 1 && pool.GetReserveCount() == 0);
+	const bool countAfterPop = IsPoolCount(pool, 1, 0);
 
 	// 2) Push: 해제하지 않고 풀에 보관된다
 	pool.Push(MemoryHeader::DetachHeader(pData));
-	const bool countAfterPush = (pool.GetUseCount() == 0 && pool.GetReserveCount() == 1);
+	const bool countAfterPush = IsPoolCount(pool, 0, 1);
 
 	// 3) 다시 Pop: 방금 넣은 블록이 그대로 다시 나와야 한다 (LIFO 재사용)
 	MemoryHeader* pSecond = pool.Pop();
 	const bool reused = (pSecond == pFirst);
-	const bool countAfterReuse = (pool.GetUseCount() == 1 && pool.GetReserveCount() == 0);
+	const bool countAfterReuse = IsPoolCount(pool, 1, 0);
 
 	// 4) 다시 돌려놓는다. 풀 소멸자가 풀 안의 블록을 해제한다
 	MemoryHeader::AttachHeader(pSecond, blockSize);
@@ -610,11 +620,11 @@ void MallocMemoryPoolNoReserve()
 	MemoryHeader* pBlock = pPool->Pop();
 	MemoryHeader::AttachHeader(pBlock, blockSize);
 	const bool aligned = (reinterpret_cast<UIntPtr>(pBlock) % BLOCK_ALIGNMENT == 0);
-	const bool countAfterPop = (pPool->GetUseCount() == 1 && pPool->GetReserveCount() == 0);
+	const bool countAfterPop = IsPoolCount(*pPool, 1, 0);
 
 	// 2) Push: 보관하지 않고 바로 해제하므로 reserve도 0이다
 	pPool->Push(pBlock);
-	const bool countAfterPush = (pPool->GetUseCount() == 0 && pPool->GetReserveCount() == 0);
+	const bool countAfterPush = IsPoolCount(*pPool, 0, 0);
 
 	delete pPool;
 
@@ -631,7 +641,7 @@ void MallocMemoryPoolNoReserve()
 static constexpr Int32 POOL_THREAD_COUNT = 4;
 
 // minReserve ~ maxReserve: 끝난 뒤 풀에 남아 있을 수 있는 블록 수의 범위 (보관하지 않는 풀은 0 ~ 0)
-static void RunMemoryPoolConcurrent(MemoryPoolType type, const char* pName, Int32 minReserve, Int32 maxReserve)
+static void RunMemoryPoolConcurrent(MemoryPoolType type, const char* pName, [[maybe_unused]] Int32 minReserve, [[maybe_unused]] Int32 maxReserve)
 {
 	constexpr Int32 REPEAT_COUNT = 10'000;
 	constexpr Int32 DATA_SIZE = 64;
@@ -669,6 +679,7 @@ static void RunMemoryPoolConcurrent(MemoryPoolType type, const char* pName, Int3
 	}
 	GThreadManager->Join();
 
+#ifdef _DEBUG
 	const Int32 useCount = pPool->GetUseCount();
 	const Int32 reserveCount = pPool->GetReserveCount();
 	delete pPool;
@@ -681,6 +692,17 @@ static void RunMemoryPoolConcurrent(MemoryPoolType type, const char* pName, Int3
 	}
 
 	std::cout << "[MemoryPoolConcurrent " << pName << "] OK (reserve " << reserveCount << ")" << std::endl;
+#else
+	delete pPool;
+
+	if (badDataCount.load() != 0)
+	{
+		std::cout << "[MemoryPoolConcurrent " << pName << "] FAIL : bad data " << badDataCount.load() << " (expected 0)" << std::endl;
+		return;
+	}
+
+	std::cout << "[MemoryPoolConcurrent " << pName << "] OK (개수 검사는 Debug만)" << std::endl;
+#endif
 }
 
 void MemoryPoolConcurrent()
@@ -689,6 +711,7 @@ void MemoryPoolConcurrent()
 
 	// 동시에 밖에 나가 있을 수 있는 블록은 스레드 수만큼이다 → 만들어진 블록 수(= 끝난 뒤 reserve)도 1 ~ POOL_THREAD_COUNT
 	RunMemoryPoolConcurrent(MemoryPoolType::Mutex, "Mutex", 1, POOL_THREAD_COUNT);
+	RunMemoryPoolConcurrent(MemoryPoolType::LockFree, "LockFree", 1, POOL_THREAD_COUNT);
 }
 
 void CrashMemoryPoolDoublePush()
@@ -704,6 +727,16 @@ void CrashMemoryPoolDoublePush()
 	pool.Push(pBlock);
 
 	std::cout << "[CrashMemoryPoolDoublePush] FAIL : 크래시가 나지 않았다" << std::endl;
+}
+
+// 해제한 블록을 다시 받았는지 확인한다. AddressSanitizer는 해제한 블록을 일부러 늦게 다시 내주므로 그때는 검사하지 않는다
+static bool IsSameBlock([[maybe_unused]] const void* pBlock, [[maybe_unused]] const void* pExpected)
+{
+#ifdef __SANITIZE_ADDRESS__
+	return true;
+#else
+	return pBlock == pExpected;
+#endif
 }
 
 /*
@@ -722,7 +755,7 @@ void MemoryAllocReuse()
 	// 2) 해제 후 같은 크기를 다시 할당: 풀이 방금 받은 블록을 그대로 다시 줘야 한다 (LIFO 재사용)
 	GMemory->Release(pFirst);
 	void* pSecond = GMemory->Allocate(DATA_SIZE);
-	const bool reused = (pSecond == pFirst);
+	const bool reused = IsSameBlock(pSecond, pFirst);
 
 	GMemory->Release(pSecond);
 
@@ -862,7 +895,7 @@ void PoolAllocatorAllocFree()
 	// 3) 해제 후 같은 크기를 다시 할당: 풀이 같은 블록을 돌려줘야 한다
 	PoolAllocator::Release(pFirst);
 	void* pSecond = PoolAllocator::Alloc(DATA_SIZE);
-	const bool reused = (pSecond == pFirst);
+	const bool reused = IsSameBlock(pSecond, pFirst);
 	PoolAllocator::Release(pSecond);
 
 	// 4) nullptr 해제: 다른 할당기처럼 아무 일도 하지 않아야 한다
@@ -888,7 +921,7 @@ void XnewPoolReuse()
 	xdelete(pFirst);
 
 	MemoryTestKnight* pSecond = xnew<MemoryTestKnight>(200, 20);
-	const bool reused = (pSecond == pFirst);
+	const bool reused = IsSameBlock(pSecond, pFirst);
 	const bool constructed = (pSecond->hp_ == 200 && pSecond->attack_ == 20);
 	xdelete(pSecond);
 
@@ -950,7 +983,7 @@ void MakeSharedPoolReuse()
 	pFirst.reset();
 
 	SharedPtr<MemoryTestKnight> pSecond = MakeShared<MemoryTestKnight>(200, 20);
-	const bool reused = (pSecond.get() == pFirstAddr);
+	const bool reused = IsSameBlock(pSecond.get(), pFirstAddr);
 	const bool constructed = (pSecond->hp_ == 200 && pSecond->attack_ == 20);
 	pSecond.reset();
 
@@ -988,7 +1021,7 @@ void MakeSharedWeakHoldsBlock()
 	// 3) weak_ptr까지 해제한 뒤에는 A가 풀 맨 위에 있으므로 다음 MakeShared가 A를 받는다
 	weak.reset();
 	SharedPtr<MemoryTestKnight> pThird = MakeShared<MemoryTestKnight>(300, 30);
-	const bool reusedAfterWeak = (pThird.get() == pAddrA);
+	const bool reusedAfterWeak = IsSameBlock(pThird.get(), pAddrA);
 	pThird.reset();
 
 	if (destroyed == false || notReusedWhileWeak == false || reusedAfterWeak == false)
@@ -1230,15 +1263,6 @@ void ObjectPoolPopPush()
 		return;
 	}
 
-#ifndef _DEBUG
-	// Release만: 풀이 사용 중인 객체를 센다
-	if (ObjectPool<MemoryTestKnight>::GetUseCount() != 1)
-	{
-		std::cout << "[ObjectPoolPopPush] FAIL : Pop 후 useCount " << ObjectPool<MemoryTestKnight>::GetUseCount() << " (expected 1)" << std::endl;
-		return;
-	}
-#endif
-
 	// 2) Push: 소멸자가 한 번 호출되어야 한다
 	[[maybe_unused]] MemoryTestKnight* pFirstAddr = pKnight;
 	ObjectPool<MemoryTestKnight>::Push(pKnight);
@@ -1258,21 +1282,18 @@ void ObjectPoolPopPush()
 	}
 
 #ifdef _DEBUG
-	// Debug는 StompAllocator라 풀을 거치지 않는다 → 재사용, useCount는 검사하지 않는다
-	std::cout << "[ObjectPoolPopPush] OK (재사용/useCount 검사는 Release만)" << std::endl;
+	// Debug는 StompAllocator라 풀을 거치지 않는다 → 재사용은 검사하지 않는다
+	std::cout << "[ObjectPoolPopPush] OK (재사용 검사는 Release만)" << std::endl;
 #else
-	// 4) Release만: Push 후 useCount가 0이고, 다음 Pop이 같은 블록을 다시 받아야 한다
-	const Int32 useCountAfterPush = ObjectPool<MemoryTestKnight>::GetUseCount();
-
+	// 4) Release만: 돌려준 블록을 다음 Pop이 다시 받아야 한다
 	MemoryTestKnight* pSecond = ObjectPool<MemoryTestKnight>::Pop(200, 20);
-	const bool reused = (pSecond == pFirstAddr);
+	const bool reused = IsSameBlock(pSecond, pFirstAddr);
 	const bool constructed = (pSecond->hp_ == 200 && pSecond->attack_ == 20);
 	ObjectPool<MemoryTestKnight>::Push(pSecond);
 
-	if (useCountAfterPush != 0 || reused == false || constructed == false || ObjectPool<MemoryTestKnight>::GetUseCount() != 0)
+	if (reused == false || constructed == false)
 	{
-		std::cout << "[ObjectPoolPopPush] FAIL : useCount after push " << useCountAfterPush << " (expected 0), reused " << reused
-			<< ", constructed " << constructed << ", final useCount " << ObjectPool<MemoryTestKnight>::GetUseCount() << std::endl;
+		std::cout << "[ObjectPoolPopPush] FAIL : reused " << reused << ", constructed " << constructed << std::endl;
 		return;
 	}
 
@@ -1285,7 +1306,7 @@ void ObjectPoolPopPush()
 class ObjectPoolTestBlock
 {
 public:
-	explicit ObjectPoolTestBlock(Int32 mark)
+	ObjectPoolTestBlock(Int32 mark)
 	{
 		for (Int32 i = 0; i < VALUE_COUNT; ++i)
 			values_[i] = mark;
@@ -1328,24 +1349,13 @@ void ObjectPoolConcurrent()
 	}
 	GThreadManager->Join();
 
-#ifdef _DEBUG
 	if (badDataCount.load() != 0)
 	{
 		std::cout << "[ObjectPoolConcurrent] FAIL : bad data " << badDataCount.load() << " (expected 0)" << std::endl;
 		return;
 	}
 
-	std::cout << "[ObjectPoolConcurrent] OK (useCount 검사는 Release만)" << std::endl;
-#else
-	const Int32 useCount = ObjectPool<ObjectPoolTestBlock>::GetUseCount();
-	if (badDataCount.load() != 0 || useCount != 0)
-	{
-		std::cout << "[ObjectPoolConcurrent] FAIL : bad data " << badDataCount.load() << " (expected 0), useCount " << useCount << " (expected 0)" << std::endl;
-		return;
-	}
-
 	std::cout << "[ObjectPoolConcurrent] OK" << std::endl;
-#endif
 }
 
 void ObjectPoolMakeShared()
@@ -1364,15 +1374,6 @@ void ObjectPoolMakeShared()
 			<< ", construct " << MemoryTestKnight::SConstructCount << std::endl;
 		return;
 	}
-
-#ifndef _DEBUG
-	// Release만: 객체 블록을 ObjectPool<MemoryTestKnight>에서 받았는지 확인한다
-	if (ObjectPool<MemoryTestKnight>::GetUseCount() != 1)
-	{
-		std::cout << "[ObjectPoolMakeShared] FAIL : 생성 후 useCount " << ObjectPool<MemoryTestKnight>::GetUseCount() << " (expected 1)" << std::endl;
-		return;
-	}
-#endif
 
 	// 2) 복사: 참조 2개. 복사본을 먼저 놓아도 객체는 살아 있어야 한다
 	SharedPtr<MemoryTestKnight> pCopy = pKnight;
@@ -1398,23 +1399,19 @@ void ObjectPoolMakeShared()
 	}
 
 #ifdef _DEBUG
-	// Debug는 StompAllocator라 풀을 거치지 않는다 → useCount, 재사용은 검사하지 않는다
+	// Debug는 StompAllocator라 풀을 거치지 않는다 → 재사용은 검사하지 않는다
 	std::cout << "[ObjectPoolMakeShared] OK (풀 반납/재사용 검사는 Release만)" << std::endl;
 #else
-	// 4) Release만: weak_ptr이 아직 살아 있어도 객체 블록은 이미 풀로 돌아갔어야 한다
-	const Int32 useCountWithWeak = ObjectPool<MemoryTestKnight>::GetUseCount();
-
-	// 5) Release만: 다시 만들면 방금 돌아간 블록(같은 주소)을 받아야 한다
+	// 4) Release만: weak_ptr이 살아 있어도 객체 블록은 이미 풀로 돌아갔어야 한다 → 다시 만들면 같은 주소를 받는다
 	SharedPtr<MemoryTestKnight> pSecond = ObjectPool<MemoryTestKnight>::MakeShared(200, 20);
-	const bool reused = (pSecond.get() == pFirstAddr);
+	const bool reused = IsSameBlock(pSecond.get(), pFirstAddr);
 	const bool secondConstructed = (pSecond->hp_ == 200 && pSecond->attack_ == 20);
 	pSecond.reset();
 	weak.reset();
 
-	if (useCountWithWeak != 0 || reused == false || secondConstructed == false || ObjectPool<MemoryTestKnight>::GetUseCount() != 0)
+	if (reused == false || secondConstructed == false)
 	{
-		std::cout << "[ObjectPoolMakeShared] FAIL : useCount with weak " << useCountWithWeak << " (expected 0), reused " << reused
-			<< ", constructed " << secondConstructed << ", final useCount " << ObjectPool<MemoryTestKnight>::GetUseCount() << std::endl;
+		std::cout << "[ObjectPoolMakeShared] FAIL : reused " << reused << ", constructed " << secondConstructed << std::endl;
 		return;
 	}
 

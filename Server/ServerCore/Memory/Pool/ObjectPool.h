@@ -12,7 +12,7 @@
 				타입 하나만 담는 전용 풀. ObjectPool<Knight>, ObjectPool<Monster>는 서로 다른 풀을 쓴다.
 				- Pop(args...): 블록을 꺼내 그 위에 생성자를 호출한다 (placement new)
 				- Push(pObj)  : 소멸자를 호출하고 블록을 풀에 돌려준다
-				- 블록 크기가 sizeof(Type)에 딱 맞고, 타입별 사용 중 개수(GetUseCount)를 볼 수 있다
+				- 블록 크기가 sizeof(Type)에 딱 맞는다
 				- Debug는 StompAllocator를 쓴다 (해제 후 접근, 오버플로를 그 줄에서 크래시로 잡는다). Release만 풀을 쓴다
 
 				[ObjectPoolBase를 따로 둔 이유]
@@ -35,7 +35,7 @@ class MemoryPool;
 class ObjectPoolBase
 {
 public:
-	explicit ObjectPoolBase(Int32 dataSize);
+	ObjectPoolBase(Int32 dataSize);
 	~ObjectPoolBase();
 
 	ObjectPoolBase(const ObjectPoolBase&) = delete;
@@ -43,8 +43,6 @@ public:
 
 	void* Alloc();
 	void Release(void* pPtr);
-
-	Int32 GetUseCount() const;
 
 private:
 	Int32 blockSize_;
@@ -87,16 +85,6 @@ public:
 		StompAllocator::Release(pObj);
 #else
 		GetBase().Release(pObj);
-#endif
-	}
-
-	// 지금 밖에서 사용 중인 객체 수. Debug(Stomp)는 세지 않으므로 항상 0이다
-	static Int32 GetUseCount()
-	{
-#ifdef _DEBUG
-		return 0;
-#else
-		return GetBase().GetUseCount();
 #endif
 	}
 

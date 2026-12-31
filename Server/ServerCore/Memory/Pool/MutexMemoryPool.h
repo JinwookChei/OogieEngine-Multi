@@ -9,7 +9,7 @@
 class MutexMemoryPool : public MemoryPool
 {
 public:
-	explicit MutexMemoryPool(Int32 allocSize) : MemoryPool(allocSize) {}
+	MutexMemoryPool(Int32 allocSize) : MemoryPool(allocSize) {}
 	~MutexMemoryPool() override;
 
 protected:
