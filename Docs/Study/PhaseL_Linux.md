@@ -11,7 +11,7 @@
 | L-1 | `Server/CMakeLists.txt` 외 | CMake 구성, Windows 전용 코드 1:1 치환 | ✅ |
 | L-2 | `Allocator.h/.cpp` | StompAllocator에 가드 페이지와 크기 기록 추가 | ✅ |
 | L-3 | `LockFreeStack.h/.cpp`, `MemoryPool.h/.cpp` 외 | lock-free 스택(CAS, ABA, 순번 태그), 풀 세 종류를 일반 할당과 비교 | ✅ |
-| L-4 | — | Visual Studio 서버 프로젝트 파일이 필요 없는지 확인 (삭제는 직접 하기로 함) | 🟡 |
+| L-4 | — | Visual Studio 서버 프로젝트 파일 삭제 | ✅ |
 
 ---
 
@@ -203,6 +203,6 @@ do
 
 ## Step L-4. 정리
 
-- Visual Studio 서버 파일 7개(`Server.sln`, `.vcxproj` 3개, `.filters` 3개)를 뺀 복사본에서 Debug와 Release를 빌드하고 테스트가 모두 통과하는 것을 확인했다 (2026-12-31). Ubuntu 빌드에는 필요 없다.
+- Visual Studio 서버 파일 7개(`Server.sln`, `.vcxproj` 3개, `.filters` 3개)를 뺀 복사본에서 Debug와 Release를 빌드하고 테스트가 모두 통과하는 것을 확인했다 (2026-12-31). Ubuntu 빌드에는 필요 없어서 삭제했다.
 
 ---

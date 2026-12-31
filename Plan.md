@@ -10,8 +10,8 @@
 
 | 항목 | 상태 |
 |---|---|
-| 작업 브랜치 | `claude/project-thread-lolmrh` (`feature/phase1-servercore`의 최신 커밋에서 갈라짐) |
-| 현재 위치 | **Phase L 마무리 단계** (Step L-3-3 완료 2026-12-31): lock-free 스택 ① CAS `Push`, ② `Pop`, ④ 순번 태그 완료. ⑤에서 `MemoryPool`을 부모 클래스와 종류별 구현으로 나눴고, `LockFreeMemoryPool` (⑤-1 클래스와 등록, ⑤-2 헤더를 한 번만 만들기)까지 완료. ⑤-3 측정도 완료, 기본 풀은 `Malloc`으로 결정(2026-12-31). 스레드별 캐시는 나중으로 미룸(Phase 7). ③ ABA 정식 테스트까지 완료 (`LockFreeStackAba`). L-4는 학습 정리와 VS 파일 확인까지 완료, 파일 삭제만 남음(사용자가 직접). 다음은 Phase 1-4 Step 1 `SocketUtils`. Mutex 풀 성능 측정(L-3-1, L-3-2)은 완료 |
+| 작업 브랜치 | `feature/phase1-4-network` (`main`에서 갈라짐, 2026-12-31) |
+| 현재 위치 | **Phase 1-4 Step 1 진행 중**. Phase L 완료 (2026-12-31): lock-free 스택 ① CAS `Push`, ② `Pop`, ④ 순번 태그 완료. ⑤에서 `MemoryPool`을 부모 클래스와 종류별 구현으로 나눴고, `LockFreeMemoryPool` (⑤-1 클래스와 등록, ⑤-2 헤더를 한 번만 만들기)까지 완료. ⑤-3 측정도 완료, 기본 풀은 `Malloc`으로 결정(2026-12-31). 스레드별 캐시는 나중으로 미룸(Phase 7). ③ ABA 정식 테스트까지 완료 (`LockFreeStackAba`). L-4까지 완료, PR 5로 `main`에 머지(2026-12-31). 지금은 Phase 1-4 Step 1-1 `SocketUtils`(만들기와 닫기) 작성 중. Mutex 풀 성능 측정(L-3-1, L-3-2)은 완료 |
 | 완료 | Phase L Step L-1 (CMake, 1:1 이식) / Step L-2 (Stomp 가드 페이지, 크기 기록) / Phase 0 / Phase 1-1 전체 / Phase 1-2 전체 (Lock, LockGuard, 매크로, DeadLockProfiler Push/Pop/CheckCycle, 사이클 테스트) / Phase 1-3 Step 1 (BaseAllocator, xnew/xdelete) / Step 2 (StompAllocator, `DefaultAllocator` Debug 전용) / Step 3-1 (MemoryHeader) / Step 3-2 (MemoryPool) / Step 4-1 (Memory, GMemory) / Step 4-2 (PoolAllocator, Release의 `DefaultAllocator` 교체) / Step 5 (MakeShared) / Step 6-1 (StlAllocator, `USize`) / Step 6-2 (MakeShared → `std::allocate_shared`) / Step 7 (Container.h 별칭) / Step 8-1 (ObjectPool, ObjectPoolBase) / Step 8-2 (ObjectPool::MakeShared) |
 | 마지막 작업 | 2026-12-29 — Server를 Ubuntu로 이식 시작: CMake 구성, MSVC/Windows 전용 코드 치환, 문서 갱신. Debug/Release 빌드와 정상 테스트 통과 확인. / 2026-11-18 (세션 끝) — Phase 1-3 마무리: README 전체 그림 갱신, Notion 업로드(Phase 1-3 Step 5~8-2 추가 + 다이어그램 2개), 커밋 `3e7181a`(Step 8-2 코드)·`60e54f9`(문서) push, `ObjectPool.cpp` `static_cast` 띄어쓰기 수정. / 2026-11-18 — 다이어그램: `Docs/Diagrams/Phase1-3_Memory.html`을 Step 8-2까지 확장(입구별 경로, Stomp 계산기, MemoryPool 조작, Vector 재할당, ObjectPool, 두 MakeShared는 "답 보기" 버튼 뒤), 새 파일 `Phase1-3_MemoryPool.html`(Memory ↔ MemoryPool 관계). 학습 정리에 링크 2줄. StlAllocator 설명 + Step 8-2 Q1·Q2, Step 6-2 Q1·Q2 해설 기록 (해설 요청). / 2026-11-18 — Step 8-2: `MakeShared`는 사용자가 쓰다가 막혀서 요청으로 Claude가 작성 (`Pop` → 3인자 `SharedPtr(pObj, Push, StlAllocator<Type>())`), `[MakeShared]` 블록 주석 추가. 테스트 `ObjectPoolMakeShared`는 요청으로 Claude가 작성. 이때 `StlAllocator` 클래스 본문의 `STATIC_ASSERT(alignof(Type))`가 불완전 타입(컨트롤 블록) 때문에 C2139를 내서 `allocate()` 안으로 옮김. Debug/Release 전체 OK. / 2026-11-17 — Step 8-1: `ObjectPoolBase`는 사용자가 작성, `ObjectPool<Type>` 템플릿·`[ObjectPool]` 블록 주석·테스트 2개(`ObjectPoolPopPush`, `ObjectPoolConcurrent`, 보조 클래스 `ObjectPoolTestBlock`)·프로젝트 등록·`ObjectPool.cpp`의 `pch.h` include는 사용자 요청으로 Claude가 작성. 확인 질문 2개 정리. / 2026-11-11 — 정수 타입 별칭 PascalCase로 변경(`int32` → `Int32`, `SharedPtr<T>` 추가, 커밋 `76e7baa`), Step 5 MakeShared 구현 + 테스트 2개 (`MakeSharedRefCount`, `MakeSharedPoolReuse`), 확인 질문 2개 정리. Notion 업로드 스킬(`notion-sync`) 추가, 학습 정리를 Notion에 Phase 1-3 Step 4-2까지 반영. Step 6-1 StlAllocator + `USize` 별칭 + 테스트 2개 (`StlAllocatorAllocFree`, `StlAllocatorContainers`), 확인 질문 2개 정리. Step 6-2 MakeShared를 `allocate_shared`로 변경 + 테스트 수정/추가 (`MakeSharedPoolReuse`, `MakeSharedWeakHoldsBlock`), 코드와 테스트는 사용자 요청으로 Claude가 작성. Step 7 `Container.h` + 테스트 2개 (`ContainerAliases`, `ContainerString`)는 사용자 요청으로 Claude가 작성, 확인 질문 2개 정리. 학습 정리에서 "🔧 강의와 다른 점" 섹션은 앞으로 쓰지 않기로 함 (기존 것은 유지) |
 | Notion | Phase 1-3 페이지에 `Phase1-3_Overview.html`(할당 전체 구조) 추가 (2026-12-30). `mmap 정리` 페이지 추가 (2026-12-29). Phase 1-3 전체(Step 8-2까지) + 다이어그램 2개 반영 (2026-11-18). Phase 1-3 페이지 "🗑️ 옛 다이어그램 (삭제 예정)" 섹션(제목 + embed 2개)은 사용자가 직접 삭제 |
@@ -34,8 +34,7 @@
 
 **다음에 할 일**
 0. 작업 시작 전 `git pull`. 새 PC면 `Setup.md` 확인
-1. **Phase L Step L-4**: VS 서버 파일 7개 삭제 (사용자가 직접)
-2. **Phase 1-4 Step 1** `SocketUtils`(Linux 소켓)
+1. **Phase 1-4 Step 1** `SocketUtils`(Linux 소켓): 1-1 만들기와 닫기 → 1-2 옵션 → 1-3 주소 연결과 대기
 
 **테스트 코드 규칙**: 테스트는 `GameServer/Test/Test.h`/`Test.cpp`에 함수로 작성하고 `main`에서 호출만 한다. Claude는 테스트 코드를 주지 않고 지시만, 힌트 요청 시에만 코드 조각. **사용자가 "테스트를 작성해 달라"고 요청하면** Claude가 작성하고 Debug/Release 빌드·실행으로 확인한다 (Step 2, 3-1, 3-2는 요청으로 Claude가 작성). 지시할 때는 **테스트 함수 이름과 보조 클래스 이름을 먼저 정해서** 준다. 정상 테스트는 `main`에서 항상 켜 두고, 크래시 테스트(`Crash` 접두사)만 주석으로 둔다. 테스트는 값을 출력만 하지 않고 코드가 비교해서 `OK`/`FAIL`을 낸다.
 
@@ -213,7 +212,7 @@ Phase 9  포트폴리오 정리
   - 공정하게 재는 규칙: **Release만** 사용(Debug는 `StompAllocator`라 비교 의미가 없음), 풀은 미리 채운 경우와 처음부터 시작하는 경우를 나눔, 받은 메모리에 값을 써서 최적화로 사라지지 않게 함, 5회 이상 반복해 중앙값 사용, CPU·커널·컴파일러 버전 기록
   - 결과물: 결과 표와 그래프, "언제 풀이 유리하고 언제 불리한가" 결론, 재현 명령 → `Docs/Study/`에 정리하고 Phase 9에서 사용
 - [x] 서버 코드에 남은 Windows 시절 주석과 코드를 Ubuntu GCC 기준으로 수정 (2026-12-30): 정렬 검사 `max_align_t` → 16, `SLIST_ALIGNMENT` → `BLOCK_ALIGNMENT`, 쓰지 않는 매개변수·변수 경고 제거
-- [ ] Step L-4 정리: 학습 정리 문서 추가 (2026-12-31 완료), VS 파일 7개는 뺀 복사본에서 Debug 26 / Release 29 OK로 필요 없음을 확인. 남은 것은 `Server.sln`/`.vcxproj`/`.filters` 7개 삭제 (2026-12-30 사용자 결정: 아직 남겨 둔다. L-4에서 완전히 필요 없는지 확인해 알리고, 삭제는 사용자가 한다)
+- [x] Step L-4 정리 (2026-12-31): 학습 정리 문서 추가. `Server.sln`/`.vcxproj`/`.filters` 7개는 뺀 복사본에서 Debug 26 / Release 29 OK로 필요 없음을 확인한 뒤 삭제 (사용자 요청으로 Claude가 삭제)
 
 **완료 기준**: Debug/Release에서 정상 테스트 전부 OK, 크래시 테스트가 기대한 곳에서 멈춤, ThreadSanitizer 경고 없음.
 
