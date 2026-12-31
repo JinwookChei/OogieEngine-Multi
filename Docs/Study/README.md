@@ -15,7 +15,7 @@
 | 1-1 | [Phase1-1_Foundation.md](Phase1-1_Foundation.md) | Types, CoreMacro, CoreTLS, ThreadManager, CoreGlobal, CorePch | ✅ 완료 |
 | 1-2 | [Phase1-2_Synchronization.md](Phase1-2_Synchronization.md) | Atomic vs Mutex, RW SpinLock, LockGuard, DeadLockProfiler(DFS 사이클 검출) | ✅ 완료 |
 | 1-3 | [Phase1-3_Memory.md](Phase1-3_Memory.md) | 할당기(Base/Stomp/Pool/Stl), MemoryPool(SLIST), Memory(크기별 풀 48개), MakeShared, Container 별칭, ObjectPool | ✅ 완료 |
-| L | [PhaseL_Linux.md](PhaseL_Linux.md), [PhaseL_mmap.md](PhaseL_mmap.md) (개념 정리) | Linux 이식 (CMake, Stomp 가드 페이지, lock-free 스택) | 🚧 진행 중 |
+| L | [PhaseL_Linux.md](PhaseL_Linux.md), [PhaseL_mmap.md](PhaseL_mmap.md) (개념 정리) | Linux 이식 (CMake, Stomp 가드 페이지, lock-free 스택, 풀 비교) | 🚧 진행 중 |
 | 1-4 | — | 네트워크 (epoll, Session, Service) | ⬜ |
 | 1-5 | — | 버퍼 & 패킷 조립 | ⬜ |
 | 1-6 | — | Job 시스템 | ⬜ |
@@ -43,7 +43,7 @@ main()
      └─ GDeadLockProfiler    ← (Debug) 락 순서 검사
 
 메모리 할당 경로 (DefaultAllocator = Debug: StompAllocator / Release: PoolAllocator)
- xnew, MakeShared, Container ──▶ DefaultAllocator ──Release──▶ GMemory ──▶ 크기별 MemoryPool (Mutex)
+ xnew, MakeShared, Container ──▶ DefaultAllocator ──Release──▶ GMemory ──▶ 크기별 MemoryPool (기본: Malloc)
                                                   └─Debug────▶ StompAllocator (mmap 페이지 + 가드)
  ObjectPool<T>::Pop / MakeShared ──▶ T 전용 MemoryPool (Debug는 StompAllocator)
 ```

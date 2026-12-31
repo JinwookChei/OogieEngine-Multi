@@ -11,19 +11,20 @@
 | 항목 | 상태 |
 |---|---|
 | 작업 브랜치 | `claude/project-thread-lolmrh` (`feature/phase1-servercore`의 최신 커밋에서 갈라짐) |
-| 현재 위치 | **Phase L Step L-3-3 진행 중** (2026-12-30 시작): lock-free 스택 ① CAS `Push`, ② `Pop`, ④ 순번 태그 완료. ③ ABA는 임시 코드로 재현하고 측정했으며 정식 테스트는 아직 없음. ⑤에서 `MemoryPool`을 부모 클래스와 종류별 구현으로 나눴고, `LockFreeMemoryPool` (⑤-1 클래스와 등록, ⑤-2 헤더를 한 번만 만들기)까지 완료. ⑤-3 측정도 완료, 기본 풀은 `Malloc`으로 결정(2026-12-31). 스레드별 캐시는 나중으로 미룸(Phase 7). 다음은 ③ ABA 정식 테스트, 그다음 L-4. Mutex 풀 성능 측정(L-3-1, L-3-2)은 완료 |
+| 현재 위치 | **Phase L 마무리 단계** (Step L-3-3 완료 2026-12-31): lock-free 스택 ① CAS `Push`, ② `Pop`, ④ 순번 태그 완료. ⑤에서 `MemoryPool`을 부모 클래스와 종류별 구현으로 나눴고, `LockFreeMemoryPool` (⑤-1 클래스와 등록, ⑤-2 헤더를 한 번만 만들기)까지 완료. ⑤-3 측정도 완료, 기본 풀은 `Malloc`으로 결정(2026-12-31). 스레드별 캐시는 나중으로 미룸(Phase 7). ③ ABA 정식 테스트까지 완료 (`LockFreeStackAba`). L-4는 학습 정리와 VS 파일 확인까지 완료, 파일 삭제만 남음(사용자가 직접). 다음은 Phase 1-4 Step 1 `SocketUtils`. Mutex 풀 성능 측정(L-3-1, L-3-2)은 완료 |
 | 완료 | Phase L Step L-1 (CMake, 1:1 이식) / Step L-2 (Stomp 가드 페이지, 크기 기록) / Phase 0 / Phase 1-1 전체 / Phase 1-2 전체 (Lock, LockGuard, 매크로, DeadLockProfiler Push/Pop/CheckCycle, 사이클 테스트) / Phase 1-3 Step 1 (BaseAllocator, xnew/xdelete) / Step 2 (StompAllocator, `DefaultAllocator` Debug 전용) / Step 3-1 (MemoryHeader) / Step 3-2 (MemoryPool) / Step 4-1 (Memory, GMemory) / Step 4-2 (PoolAllocator, Release의 `DefaultAllocator` 교체) / Step 5 (MakeShared) / Step 6-1 (StlAllocator, `USize`) / Step 6-2 (MakeShared → `std::allocate_shared`) / Step 7 (Container.h 별칭) / Step 8-1 (ObjectPool, ObjectPoolBase) / Step 8-2 (ObjectPool::MakeShared) |
 | 마지막 작업 | 2026-12-29 — Server를 Ubuntu로 이식 시작: CMake 구성, MSVC/Windows 전용 코드 치환, 문서 갱신. Debug/Release 빌드와 정상 테스트 통과 확인. / 2026-11-18 (세션 끝) — Phase 1-3 마무리: README 전체 그림 갱신, Notion 업로드(Phase 1-3 Step 5~8-2 추가 + 다이어그램 2개), 커밋 `3e7181a`(Step 8-2 코드)·`60e54f9`(문서) push, `ObjectPool.cpp` `static_cast` 띄어쓰기 수정. / 2026-11-18 — 다이어그램: `Docs/Diagrams/Phase1-3_Memory.html`을 Step 8-2까지 확장(입구별 경로, Stomp 계산기, MemoryPool 조작, Vector 재할당, ObjectPool, 두 MakeShared는 "답 보기" 버튼 뒤), 새 파일 `Phase1-3_MemoryPool.html`(Memory ↔ MemoryPool 관계). 학습 정리에 링크 2줄. StlAllocator 설명 + Step 8-2 Q1·Q2, Step 6-2 Q1·Q2 해설 기록 (해설 요청). / 2026-11-18 — Step 8-2: `MakeShared`는 사용자가 쓰다가 막혀서 요청으로 Claude가 작성 (`Pop` → 3인자 `SharedPtr(pObj, Push, StlAllocator<Type>())`), `[MakeShared]` 블록 주석 추가. 테스트 `ObjectPoolMakeShared`는 요청으로 Claude가 작성. 이때 `StlAllocator` 클래스 본문의 `STATIC_ASSERT(alignof(Type))`가 불완전 타입(컨트롤 블록) 때문에 C2139를 내서 `allocate()` 안으로 옮김. Debug/Release 전체 OK. / 2026-11-17 — Step 8-1: `ObjectPoolBase`는 사용자가 작성, `ObjectPool<Type>` 템플릿·`[ObjectPool]` 블록 주석·테스트 2개(`ObjectPoolPopPush`, `ObjectPoolConcurrent`, 보조 클래스 `ObjectPoolTestBlock`)·프로젝트 등록·`ObjectPool.cpp`의 `pch.h` include는 사용자 요청으로 Claude가 작성. 확인 질문 2개 정리. / 2026-11-11 — 정수 타입 별칭 PascalCase로 변경(`int32` → `Int32`, `SharedPtr<T>` 추가, 커밋 `76e7baa`), Step 5 MakeShared 구현 + 테스트 2개 (`MakeSharedRefCount`, `MakeSharedPoolReuse`), 확인 질문 2개 정리. Notion 업로드 스킬(`notion-sync`) 추가, 학습 정리를 Notion에 Phase 1-3 Step 4-2까지 반영. Step 6-1 StlAllocator + `USize` 별칭 + 테스트 2개 (`StlAllocatorAllocFree`, `StlAllocatorContainers`), 확인 질문 2개 정리. Step 6-2 MakeShared를 `allocate_shared`로 변경 + 테스트 수정/추가 (`MakeSharedPoolReuse`, `MakeSharedWeakHoldsBlock`), 코드와 테스트는 사용자 요청으로 Claude가 작성. Step 7 `Container.h` + 테스트 2개 (`ContainerAliases`, `ContainerString`)는 사용자 요청으로 Claude가 작성, 확인 질문 2개 정리. 학습 정리에서 "🔧 강의와 다른 점" 섹션은 앞으로 쓰지 않기로 함 (기존 것은 유지) |
 | Notion | Phase 1-3 페이지에 `Phase1-3_Overview.html`(할당 전체 구조) 추가 (2026-12-30). `mmap 정리` 페이지 추가 (2026-12-29). Phase 1-3 전체(Step 8-2까지) + 다이어그램 2개 반영 (2026-11-18). Phase 1-3 페이지 "🗑️ 옛 다이어그램 (삭제 예정)" 섹션(제목 + embed 2개)은 사용자가 직접 삭제 |
 | 남은 숙제 | 없음 (`ObjectPool.cpp`의 `static_cast <Int32>` 띄어쓰기 2026-11-18 수정) |
 
 **확인 질문 (미답변)**
+- Phase L Step L-3 Q1~Q5 → `Docs/Study/PhaseL_Linux.md`
 - Phase L Step L-2 Q1(왜 100개 중 1개만 잡혔나), Q2(주소 재사용과 Use-After-Free) → `Docs/Study/PhaseL_Linux.md`
 - Phase 1-3까지는 없음. Phase 1-3 Step 6-2 Q1·Q2, Step 8-2 Q1·Q2는 2026-11-18 해설 요청으로 Claude가 `💬 해설` 기록
 - 그 외 없음. Phase 1-2 Step 3~6, Phase 1-3 Step 1~2의 미답변 질문은 2026-10-28 사용자 요청으로 Claude가 해설을 채움 (학습 정리 문서의 `💬 (해설 요청)`)
 
 **테스트 현황** (`GameServer/Test/Test.cpp`, Step 4·6에서 사용자 요청으로 Claude가 작성)
-- 정상: `LockReentrancy`, `LockContention`, `NoCycleLock`, `XnewXdelete`, `StompAllocFree`, `StompNoLeak`, `StompGuardPage`, `MemoryHeaderAttachDetach`, `MemoryPoolReuse`, `MemoryPoolConcurrent`, `MemoryAllocReuse`, `MemoryBoundarySizes`, `MemoryConcurrent`, `PoolAllocatorAllocFree`, `MakeSharedRefCount`, `StlAllocatorAllocFree`, `StlAllocatorContainers`, `ContainerAliases`, `ContainerString`, `ObjectPoolPopPush`, `ObjectPoolConcurrent`, `ObjectPoolMakeShared` → Debug/Release 모두 통과 (ObjectPool의 재사용/useCount 검사는 Release만). `XnewPoolReuse`, `MakeSharedPoolReuse`, `MakeSharedWeakHoldsBlock` → Release 통과, Debug는 SKIP
+- 정상: `LockReentrancy`, `LockContention`, `NoCycleLock`, `XnewXdelete`, `StompAllocFree`, `StompNoLeak`, `StompGuardPage`, `MemoryHeaderAttachDetach`, `LockFreeStackAba`, `MemoryPoolReuse`, `MallocMemoryPoolNoReserve`, `MemoryPoolConcurrent`, `MemoryAllocReuse`, `MemoryBoundarySizes`, `MemoryConcurrent`, `PoolAllocatorAllocFree`, `MakeSharedRefCount`, `StlAllocatorAllocFree`, `StlAllocatorContainers`, `ContainerAliases`, `ContainerString`, `ObjectPoolPopPush`, `ObjectPoolConcurrent`, `ObjectPoolMakeShared` → Debug/Release 모두 통과 (ObjectPool의 재사용/useCount 검사는 Release만). `XnewPoolReuse`, `MakeSharedPoolReuse`, `MakeSharedWeakHoldsBlock` → Release 통과, Debug는 SKIP
 - `CrashStompUseAfterFree`(Debug만 AV), `CrashStompOverflow`(Debug/Release 모두 AV) → 사용자 확인 완료 (2026-10-27)
 - `CrashMemoryPoolDoublePush`(ASSERT_CRASH, Debug/Release) → 사용자 확인 완료 (2026-10-28)
 - `CrashMemoryDoubleRelease`(ASSERT_CRASH) → 사용자 확인 완료 (2026-10-31)
@@ -33,8 +34,8 @@
 
 **다음에 할 일**
 0. 작업 시작 전 `git pull`. 새 PC면 `Setup.md` 확인
-1. **Phase L Step L-3-3**: `LockFreeStack` ① CAS `Push` → ② `Pop` → ③ ABA 문제 재현 → ④ 순번 태그 → ⑤ `MemoryPool`에 적용하고 다시 측정
-2. **Phase L Step L-4**: 정리 후 Phase 1-4 Step 1 `SocketUtils`(Linux 소켓)로 간다
+1. **Phase L Step L-4**: VS 서버 파일 7개 삭제 (사용자가 직접)
+2. **Phase 1-4 Step 1** `SocketUtils`(Linux 소켓)
 
 **테스트 코드 규칙**: 테스트는 `GameServer/Test/Test.h`/`Test.cpp`에 함수로 작성하고 `main`에서 호출만 한다. Claude는 테스트 코드를 주지 않고 지시만, 힌트 요청 시에만 코드 조각. **사용자가 "테스트를 작성해 달라"고 요청하면** Claude가 작성하고 Debug/Release 빌드·실행으로 확인한다 (Step 2, 3-1, 3-2는 요청으로 Claude가 작성). 지시할 때는 **테스트 함수 이름과 보조 클래스 이름을 먼저 정해서** 준다. 정상 테스트는 `main`에서 항상 켜 두고, 크래시 테스트(`Crash` 접두사)만 주석으로 둔다. 테스트는 값을 출력만 하지 않고 코드가 비교해서 `OK`/`FAIL`을 낸다.
 
@@ -146,7 +147,7 @@ Phase 9  포트폴리오 정리
   - 트러블슈팅: `Release`에서 이미 전체 크기인 값에 2페이지를 더 더해 `munmap` → 옆의 `vvar` 영역까지 해제하려다 실패, `ASSERT_CRASH(res == 0)`이 검출
   - [x] 테스트 추가 (요청으로 Claude가 작성): `StompGuardPage`(연속 할당 100개 모두 검출), `StompNoLeak`(여러 페이지 할당 반복 후 누수 0). 일부러 망가뜨린 코드에서 각각 FAIL이 나는 것도 확인
   - [x] `Allocator.h`의 Windows 기준 설명 주석을 Linux 기준으로 수정
-- [ ] Step L-3 `MemoryPool`: lock-free 스택 (CAS, ABA 문제, 순번 태그)
+- [x] Step L-3 `MemoryPool`: lock-free 스택 (CAS, ABA 문제, 순번 태그)
   - ⚠️ 교체하기 **전에** 아래 비교 검증의 Mutex 버전 수치를 먼저 재 둔다 (교체하면 다시 재기 번거롭다)
 - [ ] Step L-3 비교 검증: **일반 할당 vs 직접 만든 `MemoryPool`** (2026-12-29 사용자 요청, 포트폴리오용)
   - [x] L-3-1 스레드 1개, 64바이트, 바로 해제 (`GameServer/Benchmark/Benchmark.cpp`, 요청으로 Claude가 작성). 2026-12-29 5회 실행: `malloc` 약 10~11ns, Mutex 풀 약 50~54ns → **스레드 하나에서는 Mutex 풀이 약 5배 느림**. 환경: i5-10210U, Ubuntu 22.04 (커널 5.19), g++ 11.3, Release, CPU governor powersave
@@ -162,7 +163,7 @@ Phase 9  포트폴리오 정리
     - [x] ② CAS로 `Pop` (태그 없는 버전, 2026-12-30 사용자 작성). 임시 코드로 스레드 4개가 10만 개를 비울 때까지 꺼내기 200번 → 크래시 0번, 개수 일치
       - 트러블슈팅: `nullptr` 검사를 반복문 앞에서 한 번만 함 → 같은 시험에서 200번 중 197번 크래시. 검사를 `while` 조건 안으로 옮겨 해결
       - 비어 있을 때 `CRASH`가 아니라 `nullptr`을 돌려준다 (새 블록을 만들지는 `MemoryPool`이 판단)
-    - [ ] ③ ABA 문제를 일부러 재현해 기록 (포트폴리오 소재)
+    - [x] ③ ABA 문제를 일부러 재현해 기록 (포트폴리오 소재). 정식 테스트 `LockFreeStackAba` (2026-12-31, 사용자 요청으로 Claude가 작성): 지금 코드는 Debug 50번, Release 50번 모두 OK, 순번을 올리지 않는 복사본은 40번 모두 FAIL. Debug 26 / Release 29 OK, ThreadSanitizer 경고 0
       - 임시 코드로 미리 확인 (2026-12-30): 노드 8개, 스레드 4개가 2개씩 꺼냈다 다시 넣기를 20만 번 반복 → 5번 모두 목록이 망가짐 (8개만 있어야 하는데 100번을 꺼내도 비지 않음, 같은 노드를 두 스레드가 동시에 가짐). 정식 재현 테스트는 아직 없음
       - ②의 확인 질문은 2026-12-30 해설 요청 → 다이어그램 `Docs/Diagrams/PhaseL_ABA.html`로 설명
       - 태그 없는 스택을 임시로 `MemoryPool`에 넣어 측정 (스레드 4개, 80바이트 블록 2개씩, 10만 번): **300번 모두 비정상 종료** (`Pop`의 `allocSize_ == 0` 검사 286번, `Push`의 이중 반납 검사 14번), 그중 16번은 멈추기 전에 이미 데이터가 섞임. 같은 시험에서 Mutex 풀은 10번 모두 정상
@@ -212,7 +213,7 @@ Phase 9  포트폴리오 정리
   - 공정하게 재는 규칙: **Release만** 사용(Debug는 `StompAllocator`라 비교 의미가 없음), 풀은 미리 채운 경우와 처음부터 시작하는 경우를 나눔, 받은 메모리에 값을 써서 최적화로 사라지지 않게 함, 5회 이상 반복해 중앙값 사용, CPU·커널·컴파일러 버전 기록
   - 결과물: 결과 표와 그래프, "언제 풀이 유리하고 언제 불리한가" 결론, 재현 명령 → `Docs/Study/`에 정리하고 Phase 9에서 사용
 - [x] 서버 코드에 남은 Windows 시절 주석과 코드를 Ubuntu GCC 기준으로 수정 (2026-12-30): 정렬 검사 `max_align_t` → 16, `SLIST_ALIGNMENT` → `BLOCK_ALIGNMENT`, 쓰지 않는 매개변수·변수 경고 제거
-- [ ] Step L-4 정리: 학습 정리 문서 추가, `Server.sln`/`.vcxproj`/`.filters` 7개 삭제 (2026-12-30 사용자 결정: 아직 남겨 둔다. L-4에서 완전히 필요 없는지 확인해 알리고, 삭제는 사용자가 한다)
+- [ ] Step L-4 정리: 학습 정리 문서 추가 (2026-12-31 완료), VS 파일 7개는 뺀 복사본에서 Debug 26 / Release 29 OK로 필요 없음을 확인. 남은 것은 `Server.sln`/`.vcxproj`/`.filters` 7개 삭제 (2026-12-30 사용자 결정: 아직 남겨 둔다. L-4에서 완전히 필요 없는지 확인해 알리고, 삭제는 사용자가 한다)
 
 **완료 기준**: Debug/Release에서 정상 테스트 전부 OK, 크래시 테스트가 기대한 곳에서 멈춤, ThreadSanitizer 경고 없음.
 
