@@ -28,6 +28,7 @@ add_library(ServerCore STATIC
     ServerCore/Memory/Pool/LockFreeMemoryPool.cpp
     ServerCore/Memory/Pool/ObjectPool.cpp
     ServerCore/Thread/ThreadManager.cpp
+    ServerCore/Network/SocketUtils.cpp
     ServerCore/Utility/Types.cpp
 )
 # PUBLIC: ServerCore를 링크하는 실행 파일에도 같은 설정이 전달된다
@@ -42,6 +43,7 @@ target_include_directories(ServerCore PUBLIC
     ServerCore/PCH
     ServerCore/Thread
     ServerCore/Thread/TLS
+    ServerCore/Network
     ServerCore/Utility
 )
 # atomic: 16바이트 CAS(LockFreeStack의 주소 + 순번)를 제공하는 libatomic

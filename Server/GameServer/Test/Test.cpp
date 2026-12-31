@@ -6,6 +6,13 @@
 #include <csignal>        // signal, SIGSEGV
 #include <unistd.h>       // fork, _exit
 #include <sys/wait.h>     // waitpid
+#include <cerrno>
+#include <fcntl.h>        // fcntl
+#include <sys/resource.h> // setrlimit
+#include <sys/socket.h>   // getsockopt
+#include <netinet/in.h>   // IPPROTO_TCP, sockaddr_in
+#include <netinet/tcp.h>  // TCP_NODELAY
+#include <poll.h>         // poll
 #include "ThreadManager.h"
 #include "Lock.h"
 #include "Memory.h"
@@ -13,6 +20,7 @@
 #include "MemoryPool.h"
 #include "MutexMemoryPool.h"
 #include "ObjectPool.h"
+#include "SocketUtils.h"
 #include "Test.h"
 
 
@@ -1510,4 +1518,150 @@ void CrashMemoryDoubleRelease()
 	GMemory->Release(pPtr);
 
 	std::cout << "[CrashMemoryDoubleRelease] FAIL : 크래시가 나지 않았다" << std::endl;
+}
+
+/*
+	[Network 테스트] SocketUtils
+*/
+void SocketCreateClose()
+{
+	// 1) 만들기: 논블로킹, CLOEXEC이 켜진 TCP 소켓이어야 한다
+	Int32 socket = SocketUtils::CreateSocket();
+	if (socket == SocketUtils::INVALID_SOCKET_FD)
+	{
+		std::cout << "[SocketCreateClose] FAIL : 소켓을 만들지 못했다 (errno " << errno << ")" << std::endl;
+		return;
+	}
+
+	int type = 0;
+	socklen_t typeSize = sizeof(type);
+	::getsockopt(socket, SOL_SOCKET, SO_TYPE, &type, &typeSize);
+	const bool isTcp = (type == SOCK_STREAM);
+	const bool nonBlocking = (::fcntl(socket, F_GETFL) & O_NONBLOCK) != 0;
+	const bool closeOnExec = (::fcntl(socket, F_GETFD) & FD_CLOEXEC) != 0;
+
+	// 2) 닫기: 커널에서도 닫히고, 변수는 INVALID_SOCKET_FD가 된다. 한 번 더 불러도 그대로다
+	const Int32 oldFd = socket;
+	SocketUtils::Close(socket);
+	const bool closed = (::fcntl(oldFd, F_GETFD) == -1 && errno == EBADF);
+	SocketUtils::Close(socket);
+	const bool invalidated = (socket == SocketUtils::INVALID_SOCKET_FD);
+
+	// 3) fd를 더 만들 수 없을 때: 크래시 없이 INVALID_SOCKET_FD를 돌려준다. 한도를 잠깐 0으로 낮춰 흉내 낸다
+	rlimit oldLimit = {};
+	::getrlimit(RLIMIT_NOFILE, &oldLimit);
+	rlimit noFd = oldLimit;
+	noFd.rlim_cur = 0;
+	::setrlimit(RLIMIT_NOFILE, &noFd);
+	Int32 failed = SocketUtils::CreateSocket();
+	::setrlimit(RLIMIT_NOFILE, &oldLimit);
+	const bool failSafe = (failed == SocketUtils::INVALID_SOCKET_FD);
+	SocketUtils::Close(failed);
+
+	if (isTcp == false || nonBlocking == false || closeOnExec == false || closed == false || invalidated == false || failSafe == false)
+	{
+		std::cout << "[SocketCreateClose] FAIL : isTcp " << isTcp << ", nonBlocking " << nonBlocking << ", closeOnExec " << closeOnExec
+			<< ", closed " << closed << ", invalidated " << invalidated << ", failSafe " << failSafe << std::endl;
+		return;
+	}
+
+	std::cout << "[SocketCreateClose] OK" << std::endl;
+}
+
+// 커널에 저장된 정수 옵션 값을 읽는다. 읽지 못하면 -1
+static Int32 ReadSocketOption(Int32 socket, Int32 level, Int32 name)
+{
+	Int32 value = 0;
+	socklen_t size = sizeof(value);
+	if (::getsockopt(socket, level, name, &value, &size) != 0)
+		return -1;
+	return value;
+}
+
+void SocketOptions()
+{
+	Int32 socket = SocketUtils::CreateSocket();
+
+	// 1) 켜고 끈 값이 커널에 그대로 들어갔는지 다시 읽어 확인한다
+	const bool reuseOn = SocketUtils::SetReuseAddress(socket, true) && ReadSocketOption(socket, SOL_SOCKET, SO_REUSEADDR) != 0;
+	const bool reuseOff = SocketUtils::SetReuseAddress(socket, false) && ReadSocketOption(socket, SOL_SOCKET, SO_REUSEADDR) == 0;
+	const bool noDelayOn = SocketUtils::SetTcpNoDelay(socket, true) && ReadSocketOption(socket, IPPROTO_TCP, TCP_NODELAY) != 0;
+	const bool noDelayOff = SocketUtils::SetTcpNoDelay(socket, false) && ReadSocketOption(socket, IPPROTO_TCP, TCP_NODELAY) == 0;
+
+	linger option = {};
+	socklen_t optionSize = sizeof(option);
+	bool lingerOn = SocketUtils::SetLinger(socket, true, 3);
+	::getsockopt(socket, SOL_SOCKET, SO_LINGER, &option, &optionSize);
+	lingerOn = lingerOn && option.l_onoff != 0 && option.l_linger == 3;
+	bool lingerOff = SocketUtils::SetLinger(socket, false, 0);
+	::getsockopt(socket, SOL_SOCKET, SO_LINGER, &option, &optionSize);
+	lingerOff = lingerOff && option.l_onoff == 0;
+
+	// 2) 닫힌 소켓에는 실패를 돌려준다
+	SocketUtils::Close(socket);
+	const bool failSafe = SocketUtils::SetReuseAddress(socket, true) == false
+		&& SocketUtils::SetTcpNoDelay(socket, true) == false
+		&& SocketUtils::SetLinger(socket, true, 0) == false;
+
+	if (reuseOn == false || reuseOff == false || noDelayOn == false || noDelayOff == false || lingerOn == false || lingerOff == false || failSafe == false)
+	{
+		std::cout << "[SocketOptions] FAIL : reuseOn " << reuseOn << ", reuseOff " << reuseOff << ", noDelayOn " << noDelayOn << ", noDelayOff " << noDelayOff
+			<< ", lingerOn " << lingerOn << ", lingerOff " << lingerOff << ", failSafe " << failSafe << std::endl;
+		return;
+	}
+
+	std::cout << "[SocketOptions] OK" << std::endl;
+}
+
+void SocketBindListen()
+{
+	// 1) 포트 0으로 bind하면 커널이 빈 포트를 골라 준다. 그 번호를 알아낸 뒤 닫는다
+	Int32 probe = SocketUtils::CreateSocket();
+	bool bindAny = SocketUtils::BindAnyAddress(probe, 0);
+	sockaddr_in address = {};
+	socklen_t addressSize = sizeof(address);
+	::getsockname(probe, reinterpret_cast<sockaddr*>(&address), &addressSize);
+	const UInt16 port = ntohs(address.sin_port);
+	SocketUtils::Close(probe);
+
+	// 2) 그 포트를 직접 지정해서 연다. 커널에 저장된 포트와 IP가 지정한 값과 같아야 한다
+	Int32 server = SocketUtils::CreateSocket();
+	SocketUtils::SetReuseAddress(server, true);
+	const bool opened = SocketUtils::BindAnyAddress(server, port) && SocketUtils::Listen(server);
+	address = {};
+	addressSize = sizeof(address);
+	::getsockname(server, reinterpret_cast<sockaddr*>(&address), &addressSize);
+	bindAny = bindAny && address.sin_addr.s_addr == htonl(INADDR_ANY);
+	const bool samePort = (port != 0 && ntohs(address.sin_port) == port);
+
+	// 3) 이미 열려 있는 포트는 SO_REUSEADDR를 켜도 다시 열 수 없다
+	Int32 second = SocketUtils::CreateSocket();
+	SocketUtils::SetReuseAddress(second, true);
+	const bool portInUse = SocketUtils::BindAnyAddress(second, port) == false;
+	SocketUtils::Close(second);
+
+	// 4) 이 포트로 실제로 접속한다 (최대 1초 기다린다)
+	Int32 client = SocketUtils::CreateSocket();
+	address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	::connect(client, reinterpret_cast<const sockaddr*>(&address), sizeof(address));
+	pollfd waiting = { server, POLLIN, 0 };
+	::poll(&waiting, 1, 1000);
+	Int32 accepted = ::accept(server, nullptr, nullptr);
+	const bool connected = (accepted != SocketUtils::INVALID_SOCKET_FD);
+
+	SocketUtils::Close(accepted);
+	SocketUtils::Close(client);
+	SocketUtils::Close(server);
+
+	// 5) 닫힌 소켓에는 실패를 돌려준다
+	const bool failSafe = SocketUtils::BindAnyAddress(server, port) == false && SocketUtils::Listen(server) == false;
+
+	if (bindAny == false || opened == false || samePort == false || portInUse == false || connected == false || failSafe == false)
+	{
+		std::cout << "[SocketBindListen] FAIL : bindAny " << bindAny << ", opened " << opened << ", samePort " << samePort
+			<< ", portInUse " << portInUse << ", connected " << connected << ", failSafe " << failSafe << std::endl;
+		return;
+	}
+
+	std::cout << "[SocketBindListen] OK" << std::endl;
 }

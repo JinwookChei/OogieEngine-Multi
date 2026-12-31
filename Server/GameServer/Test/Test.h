@@ -40,6 +40,13 @@ void ObjectPoolConcurrent();      // 스레드 4개 × 10,000번 Pop → 값 확
 void ObjectPoolMakeShared();      // use_count 1 → 2 → 1, weak_ptr을 남기고 reset → 소멸자 1회 / Release만: weak가 살아 있어도 같은 주소 재사용
 
 /*
+	[Network 테스트]
+*/
+void SocketCreateClose();         // 논블로킹 TCP 소켓 만들기, 닫은 뒤 INVALID_SOCKET_FD, fd가 모자라면 크래시 없이 INVALID_SOCKET_FD
+void SocketOptions();             // SO_REUSEADDR, TCP_NODELAY, SO_LINGER를 켜고 끈 값이 커널에 들어갔는지, 닫힌 소켓에는 실패를 돌려주는지
+void SocketBindListen();          // 지정한 포트로 열리는지, 이미 쓰는 포트는 실패하는지, 실제로 접속되는지
+
+/*
 	크래시 테스트: 호출하면 반드시 크래시가 나야 정상이다. 한 번에 하나만 호출한다.
 	(Debug 전용. Release에서는 Profiler가 꺼져 있어 크래시가 나지 않는다)
 */
