@@ -22,6 +22,7 @@ int main(int argc, char* argv[])
 	StompNoLeak();
 	StompGuardPage();
 	MemoryHeaderAttachDetach();
+	LockFreeStackAba();
 	MemoryPoolReuse();
 	MallocMemoryPoolNoReserve();
 	MemoryPoolConcurrent();

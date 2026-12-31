@@ -19,6 +19,7 @@ void StompAllocFree();      // StompAllocator 직접 호출: 정렬, 페이지 �
 void StompNoLeak();               // 5000바이트 할당/해제 1000번 후 가상 메모리가 늘지 않는지 (munmap 크기 검증)
 void StompGuardPage();            // 100개를 살려 둔 채 1바이트 넘친 쓰기가 모두 막히는지, 마지막 바이트 쓰기는 되는지 (자식 프로세스에서 검사)
 void MemoryHeaderAttachDetach();  // 헤더 붙이기/떼기: 데이터 주소 = 블록 + sizeof(헤더), 16바이트 정렬, 데이터가 헤더를 덮지 않음
+void LockFreeStackAba();          // 노드 8개를 스레드 4개가 2개씩 100,000번 꺼냈다 넣기 → 같은 노드를 동시에 받지 않고, 끝난 뒤 8개가 한 번씩만 나옴 (ABA)
 void MemoryPoolReuse();           // Mutex 풀: Pop → Push → Pop이 같은 블록을 돌려주는지 (LIFO 재사용), use/reserve 카운트, 16바이트 정렬
 void MallocMemoryPoolNoReserve(); // Malloc 풀: Pop/Push 후 use/reserve 카운트가 모두 0 (보관하지 않음), 16바이트 정렬
 void MemoryPoolConcurrent();      // 풀 종류마다 스레드 4개 × 10,000번 Pop/Push → use 0, reserve는 Malloc 0 / Mutex, LockFree 1~4, 블록을 두 스레드가 동시에 받지 않음

@@ -9,6 +9,7 @@
 #include "ThreadManager.h"
 #include "Lock.h"
 #include "Memory.h"
+#include "LockFreeStack.h"
 #include "MemoryPool.h"
 #include "MutexMemoryPool.h"
 #include "ObjectPool.h"
@@ -560,6 +561,87 @@ void MemoryHeaderAttachDetach()
 	}
 
 	std::cout << "[MemoryHeaderAttachDetach] OK (sizeof(MemoryHeader) = " << headerSize << ")" << std::endl;
+}
+
+/*
+	[Memory 테스트] LockFreeStack
+*/
+// 지금 누가 갖고 있는지 표시할 수 있는 노드
+struct StackTestNode : public SListNode
+{
+	Atomic<bool> inUse_ = false;
+};
+
+// 노드 몇 개를 스레드들이 계속 꺼냈다 넣는다. 같은 노드가 금방 맨 위로 돌아와서 ABA가 일어나기 쉽다
+// 순번(tag_)이 없는 스택이면 두 스레드가 같은 노드를 갖거나 노드가 사라진다
+void LockFreeStackAba()
+{
+	constexpr Int32 THREAD_COUNT = 4;
+	constexpr Int32 HOLD_COUNT = 2;                             // 스레드 하나가 동시에 갖는 노드 수
+	constexpr Int32 NODE_COUNT = THREAD_COUNT * HOLD_COUNT;     // 모두 가져가도 모자라지 않는 가장 작은 수
+	constexpr Int32 REPEAT_COUNT = 100'000;
+
+	StackTestNode nodes[NODE_COUNT];
+	LockFreeStack stack;
+	for (StackTestNode& node : nodes)
+		stack.Push(&node);
+
+	Atomic<Int32> duplicateCount = 0;   // 다른 스레드가 쓰는 노드를 또 받은 횟수
+	Atomic<Int32> emptyCount = 0;       // 노드가 남아 있어야 하는데 비었다고 한 횟수
+
+	for (Int32 t = 0; t < THREAD_COUNT; ++t)
+	{
+		GThreadManager->Launch([&]()
+			{
+				for (Int32 i = 0; i < REPEAT_COUNT; ++i)
+				{
+					StackTestNode* held[HOLD_COUNT] = {};
+
+					// 1) 꺼내면서 "사용 중"으로 표시한다. 이미 표시되어 있으면 다른 스레드와 같은 노드를 받은 것이다
+					for (Int32 j = 0; j < HOLD_COUNT; ++j)
+					{
+						held[j] = static_cast<StackTestNode*>(stack.Pop());
+						if (held[j] == nullptr)
+							emptyCount.fetch_add(1);
+						else if (held[j]->inUse_.exchange(true))
+							duplicateCount.fetch_add(1);
+					}
+
+					// 2) 표시를 지우고 다시 넣는다
+					for (Int32 j = 0; j < HOLD_COUNT; ++j)
+					{
+						if (held[j] == nullptr)
+							continue;
+						held[j]->inUse_.store(false);
+						stack.Push(held[j]);
+					}
+				}
+			});
+	}
+	GThreadManager->Join();
+
+	// 3) 모두 꺼내 본다. 처음에 넣은 노드가 한 번씩만 나와야 한다
+	// 목록이 고리로 망가지면 끝없이 나오므로 NODE_COUNT + 1개에서 멈춘다
+	Int32 remainCount = 0;
+	while (remainCount <= NODE_COUNT)
+	{
+		StackTestNode* pNode = static_cast<StackTestNode*>(stack.Pop());
+		if (pNode == nullptr)
+			break;
+
+		++remainCount;
+		if (pNode->inUse_.exchange(true))
+			duplicateCount.fetch_add(1);
+	}
+
+	if (duplicateCount.load() != 0 || emptyCount.load() != 0 || remainCount != NODE_COUNT)
+	{
+		std::cout << "[LockFreeStackAba] FAIL : duplicate " << duplicateCount.load() << " (expected 0), empty " << emptyCount.load()
+			<< " (expected 0), remain " << remainCount << " (expected " << NODE_COUNT << ")" << std::endl;
+		return;
+	}
+
+	std::cout << "[LockFreeStackAba] OK" << std::endl;
 }
 
 /*
