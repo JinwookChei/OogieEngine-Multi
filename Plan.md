@@ -11,7 +11,7 @@
 | 항목 | 상태 |
 |---|---|
 | 작업 브랜치 | `feature/phase1-4-network` (`main`에서 갈라짐, 2026-12-31) |
-| 현재 위치 | **Phase 1-4 Step 1 진행 중**. Phase L 완료 (2026-12-31): lock-free 스택 ① CAS `Push`, ② `Pop`, ④ 순번 태그 완료. ⑤에서 `MemoryPool`을 부모 클래스와 종류별 구현으로 나눴고, `LockFreeMemoryPool` (⑤-1 클래스와 등록, ⑤-2 헤더를 한 번만 만들기)까지 완료. ⑤-3 측정도 완료, 기본 풀은 `Malloc`으로 결정(2026-12-31). 스레드별 캐시는 나중으로 미룸(Phase 7). ③ ABA 정식 테스트까지 완료 (`LockFreeStackAba`). L-4까지 완료, PR 5로 `main`에 머지(2026-12-31). 지금은 Phase 1-4 Step 1-1 `SocketUtils`(만들기와 닫기) 작성 중. Mutex 풀 성능 측정(L-3-1, L-3-2)은 완료 |
+| 현재 위치 | **Phase 1-4 Step 1 진행 중** (Step 1 `SocketUtils` 1-1~1-3 완료, `MSG_NOSIGNAL`은 Session의 Send에서. Debug 29 / Release 32 OK. 커밋 완료). Phase L 완료 (2026-12-31): lock-free 스택 ① CAS `Push`, ② `Pop`, ④ 순번 태그 완료. ⑤에서 `MemoryPool`을 부모 클래스와 종류별 구현으로 나눴고, `LockFreeMemoryPool` (⑤-1 클래스와 등록, ⑤-2 헤더를 한 번만 만들기)까지 완료. ⑤-3 측정도 완료, 기본 풀은 `Malloc`으로 결정(2026-12-31). 스레드별 캐시는 나중으로 미룸(Phase 7). ③ ABA 정식 테스트까지 완료 (`LockFreeStackAba`). L-4까지 완료, PR 5로 `main`에 머지(2026-12-31). 지금은 Phase 1-4 Step 1-1 `SocketUtils`(만들기와 닫기) 작성 중. Mutex 풀 성능 측정(L-3-1, L-3-2)은 완료 |
 | 완료 | Phase L Step L-1 (CMake, 1:1 이식) / Step L-2 (Stomp 가드 페이지, 크기 기록) / Phase 0 / Phase 1-1 전체 / Phase 1-2 전체 (Lock, LockGuard, 매크로, DeadLockProfiler Push/Pop/CheckCycle, 사이클 테스트) / Phase 1-3 Step 1 (BaseAllocator, xnew/xdelete) / Step 2 (StompAllocator, `DefaultAllocator` Debug 전용) / Step 3-1 (MemoryHeader) / Step 3-2 (MemoryPool) / Step 4-1 (Memory, GMemory) / Step 4-2 (PoolAllocator, Release의 `DefaultAllocator` 교체) / Step 5 (MakeShared) / Step 6-1 (StlAllocator, `USize`) / Step 6-2 (MakeShared → `std::allocate_shared`) / Step 7 (Container.h 별칭) / Step 8-1 (ObjectPool, ObjectPoolBase) / Step 8-2 (ObjectPool::MakeShared) |
 | 마지막 작업 | 2026-12-29 — Server를 Ubuntu로 이식 시작: CMake 구성, MSVC/Windows 전용 코드 치환, 문서 갱신. Debug/Release 빌드와 정상 테스트 통과 확인. / 2026-11-18 (세션 끝) — Phase 1-3 마무리: README 전체 그림 갱신, Notion 업로드(Phase 1-3 Step 5~8-2 추가 + 다이어그램 2개), 커밋 `3e7181a`(Step 8-2 코드)·`60e54f9`(문서) push, `ObjectPool.cpp` `static_cast` 띄어쓰기 수정. / 2026-11-18 — 다이어그램: `Docs/Diagrams/Phase1-3_Memory.html`을 Step 8-2까지 확장(입구별 경로, Stomp 계산기, MemoryPool 조작, Vector 재할당, ObjectPool, 두 MakeShared는 "답 보기" 버튼 뒤), 새 파일 `Phase1-3_MemoryPool.html`(Memory ↔ MemoryPool 관계). 학습 정리에 링크 2줄. StlAllocator 설명 + Step 8-2 Q1·Q2, Step 6-2 Q1·Q2 해설 기록 (해설 요청). / 2026-11-18 — Step 8-2: `MakeShared`는 사용자가 쓰다가 막혀서 요청으로 Claude가 작성 (`Pop` → 3인자 `SharedPtr(pObj, Push, StlAllocator<Type>())`), `[MakeShared]` 블록 주석 추가. 테스트 `ObjectPoolMakeShared`는 요청으로 Claude가 작성. 이때 `StlAllocator` 클래스 본문의 `STATIC_ASSERT(alignof(Type))`가 불완전 타입(컨트롤 블록) 때문에 C2139를 내서 `allocate()` 안으로 옮김. Debug/Release 전체 OK. / 2026-11-17 — Step 8-1: `ObjectPoolBase`는 사용자가 작성, `ObjectPool<Type>` 템플릿·`[ObjectPool]` 블록 주석·테스트 2개(`ObjectPoolPopPush`, `ObjectPoolConcurrent`, 보조 클래스 `ObjectPoolTestBlock`)·프로젝트 등록·`ObjectPool.cpp`의 `pch.h` include는 사용자 요청으로 Claude가 작성. 확인 질문 2개 정리. / 2026-11-11 — 정수 타입 별칭 PascalCase로 변경(`int32` → `Int32`, `SharedPtr<T>` 추가, 커밋 `76e7baa`), Step 5 MakeShared 구현 + 테스트 2개 (`MakeSharedRefCount`, `MakeSharedPoolReuse`), 확인 질문 2개 정리. Notion 업로드 스킬(`notion-sync`) 추가, 학습 정리를 Notion에 Phase 1-3 Step 4-2까지 반영. Step 6-1 StlAllocator + `USize` 별칭 + 테스트 2개 (`StlAllocatorAllocFree`, `StlAllocatorContainers`), 확인 질문 2개 정리. Step 6-2 MakeShared를 `allocate_shared`로 변경 + 테스트 수정/추가 (`MakeSharedPoolReuse`, `MakeSharedWeakHoldsBlock`), 코드와 테스트는 사용자 요청으로 Claude가 작성. Step 7 `Container.h` + 테스트 2개 (`ContainerAliases`, `ContainerString`)는 사용자 요청으로 Claude가 작성, 확인 질문 2개 정리. 학습 정리에서 "🔧 강의와 다른 점" 섹션은 앞으로 쓰지 않기로 함 (기존 것은 유지) |
 | Notion | Phase 1-3 페이지에 `Phase1-3_Overview.html`(할당 전체 구조) 추가 (2026-12-30). `mmap 정리` 페이지 추가 (2026-12-29). Phase 1-3 전체(Step 8-2까지) + 다이어그램 2개 반영 (2026-11-18). Phase 1-3 페이지 "🗑️ 옛 다이어그램 (삭제 예정)" 섹션(제목 + embed 2개)은 사용자가 직접 삭제 |
@@ -24,7 +24,7 @@
 - 그 외 없음. Phase 1-2 Step 3~6, Phase 1-3 Step 1~2의 미답변 질문은 2026-10-28 사용자 요청으로 Claude가 해설을 채움 (학습 정리 문서의 `💬 (해설 요청)`)
 
 **테스트 현황** (`GameServer/Test/Test.cpp`, Step 4·6에서 사용자 요청으로 Claude가 작성)
-- 정상: `LockReentrancy`, `LockContention`, `NoCycleLock`, `XnewXdelete`, `StompAllocFree`, `StompNoLeak`, `StompGuardPage`, `MemoryHeaderAttachDetach`, `LockFreeStackAba`, `MemoryPoolReuse`, `MallocMemoryPoolNoReserve`, `MemoryPoolConcurrent`, `MemoryAllocReuse`, `MemoryBoundarySizes`, `MemoryConcurrent`, `PoolAllocatorAllocFree`, `MakeSharedRefCount`, `StlAllocatorAllocFree`, `StlAllocatorContainers`, `ContainerAliases`, `ContainerString`, `ObjectPoolPopPush`, `ObjectPoolConcurrent`, `ObjectPoolMakeShared` → Debug/Release 모두 통과 (ObjectPool의 재사용/useCount 검사는 Release만). `XnewPoolReuse`, `MakeSharedPoolReuse`, `MakeSharedWeakHoldsBlock` → Release 통과, Debug는 SKIP
+- 정상: `LockReentrancy`, `LockContention`, `NoCycleLock`, `XnewXdelete`, `StompAllocFree`, `StompNoLeak`, `StompGuardPage`, `MemoryHeaderAttachDetach`, `LockFreeStackAba`, `SocketCreateClose`, `SocketOptions`, `SocketBindListen`, `MemoryPoolReuse`, `MallocMemoryPoolNoReserve`, `MemoryPoolConcurrent`, `MemoryAllocReuse`, `MemoryBoundarySizes`, `MemoryConcurrent`, `PoolAllocatorAllocFree`, `MakeSharedRefCount`, `StlAllocatorAllocFree`, `StlAllocatorContainers`, `ContainerAliases`, `ContainerString`, `ObjectPoolPopPush`, `ObjectPoolConcurrent`, `ObjectPoolMakeShared` → Debug/Release 모두 통과 (ObjectPool의 재사용/useCount 검사는 Release만). `XnewPoolReuse`, `MakeSharedPoolReuse`, `MakeSharedWeakHoldsBlock` → Release 통과, Debug는 SKIP
 - `CrashStompUseAfterFree`(Debug만 AV), `CrashStompOverflow`(Debug/Release 모두 AV) → 사용자 확인 완료 (2026-10-27)
 - `CrashMemoryPoolDoublePush`(ASSERT_CRASH, Debug/Release) → 사용자 확인 완료 (2026-10-28)
 - `CrashMemoryDoubleRelease`(ASSERT_CRASH) → 사용자 확인 완료 (2026-10-31)
@@ -34,7 +34,7 @@
 
 **다음에 할 일**
 0. 작업 시작 전 `git pull`. 새 PC면 `Setup.md` 확인
-1. **Phase 1-4 Step 1** `SocketUtils`(Linux 소켓): 1-1 만들기와 닫기 → 1-2 옵션 → 1-3 주소 연결과 대기
+1. **Phase 1-4 Step 1** `SocketUtils`(Linux 소켓): 1-1 만들기와 닫기(완료 2026-12-31) → 1-2 옵션(완료 2026-12-31) → 1-3 주소 연결과 대기(완료 2026-12-31). **다음은 Step 2 `NetAddress`**
 
 **테스트 코드 규칙**: 테스트는 `GameServer/Test/Test.h`/`Test.cpp`에 함수로 작성하고 `main`에서 호출만 한다. Claude는 테스트 코드를 주지 않고 지시만, 힌트 요청 시에만 코드 조각. **사용자가 "테스트를 작성해 달라"고 요청하면** Claude가 작성하고 Debug/Release 빌드·실행으로 확인한다 (Step 2, 3-1, 3-2는 요청으로 Claude가 작성). 지시할 때는 **테스트 함수 이름과 보조 클래스 이름을 먼저 정해서** 준다. 정상 테스트는 `main`에서 항상 켜 두고, 크래시 테스트(`Crash` 접두사)만 주석으로 둔다. 테스트는 값을 출력만 하지 않고 코드가 비교해서 `OK`/`FAIL`을 낸다.
 
@@ -260,6 +260,16 @@ Phase 9  포트폴리오 정리
 ### 1-4. 네트워크 (epoll)
 > IOCP는 "I/O가 **끝났다**"를 알려 주고(Proactor), epoll은 "지금 I/O를 **할 수 있다**"를 알려 준다(Reactor). 그래서 `recv`/`send`를 워커 스레드가 직접 호출하고, 다 못 보낸 데이터도 직접 관리한다.
 - [ ] `SocketUtils` (`socket`, 논블로킹 `O_NONBLOCK`, `SO_REUSEADDR`, `SO_LINGER`, `TCP_NODELAY`, `SIGPIPE` 방지 `MSG_NOSIGNAL`)
+  - [x] 1-1 `CreateSocket`, `Close` (2026-12-31, 테스트 `SocketCreateClose`)
+  - [x] 1-2 `SetReuseAddress`, `SetTcpNoDelay`, `SetLinger` (2026-12-31 요청으로 Claude가 작성, 테스트 `SocketOptions`). 실제 접속으로 세 옵션의 동작도 확인
+  - [x] 1-3 `BindAnyAddress`, `Listen` (2026-12-31 요청으로 Claude가 작성, 테스트 `SocketBindListen`)
+  - [ ] 🧪 비교 실험(포트폴리오): **`TCP_NODELAY` 켬 vs 끔**. Echo 서버가 동작한 뒤 진행
+    - 목적: 작은 패킷을 나눠 보낼 때 Nagle 알고리즘이 지연을 얼마나 늘리는가
+    - 비교 대상: 옵션 켬 / 끔. 바꿔 볼 조건: 한 번에 보내기 / 두 번으로 나눠 보내기, 패킷 크기, 같은 PC / 다른 PC
+    - 잴 값: 왕복 시간의 중앙값과 p99, 보낸 TCP 세그먼트 수
+    - 규칙: 옵션 외에는 같은 코드, 조건마다 3회 실행의 중앙값, 불리한 결과도 기록
+    - 결과물: 표 + `Docs/Portfolio/` 문서
+    - 예비 측정 (2026-12-31, 같은 PC, 10바이트 두 번 나눠 보내기, 100번 평균 1회): 끔 44.4ms, 켬 0.04ms. 정식 측정은 아직
 - [ ] `NetAddress`
 - [ ] `EpollCore` / `EpollObject` (등록·변경·해제, `epoll_wait` Dispatch, 종료 신호용 `eventfd`)
 - [ ] 여러 워커가 한 세션을 동시에 처리하지 않게 하는 방식 결정 (`EPOLLONESHOT` 또는 워커별 epoll)
@@ -480,6 +490,7 @@ ClientA            GameServer(Room)            ClientB(기존 유저)
 |---|---|---|---|
 | `StompAllocator` 가드 페이지 전후 | OS를 옮기면 메모리 검사 도구가 그대로 동작하는가? | Phase L Step L-2 | ✅ 측정 완료: 오버플로 검출 1/100 → 100/100, 누수 1000페이지 → 0. 고치기 전에도 기존 테스트는 전부 통과했다 |
 | 일반 할당 vs `MemoryPool` | 직접 만든 풀은 언제 유리하고 언제 불리한가? | Phase L Step L-3 | 🔧 1차 완료 (2026-12-31): 기본 풀 처리량이 스레드 8개에서 2.6 → 172.4 (`malloc`은 275.0). 자료: `Docs/Portfolio/MemoryPool.md`. 크기·사용 방식별 비교와 스레드별 캐시는 남음 |
+| `TCP_NODELAY` 켬 vs 끔 | 작은 이동 패킷의 지연은 Nagle 알고리즘 때문에 얼마나 늘어나는가? | Phase 1-4 (Echo 서버가 동작한 뒤) | ⬜ 계획만 있음 |
 
 ---
 

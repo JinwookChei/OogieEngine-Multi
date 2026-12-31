@@ -16,7 +16,7 @@
 | 1-2 | [Phase1-2_Synchronization.md](Phase1-2_Synchronization.md) | Atomic vs Mutex, RW SpinLock, LockGuard, DeadLockProfiler(DFS 사이클 검출) | ✅ 완료 |
 | 1-3 | [Phase1-3_Memory.md](Phase1-3_Memory.md) | 할당기(Base/Stomp/Pool/Stl), MemoryPool(SLIST), Memory(크기별 풀 48개), MakeShared, Container 별칭, ObjectPool | ✅ 완료 |
 | L | [PhaseL_Linux.md](PhaseL_Linux.md), [PhaseL_mmap.md](PhaseL_mmap.md) (개념 정리) | Linux 이식 (CMake, Stomp 가드 페이지, lock-free 스택, 풀 비교) | ✅ 완료 |
-| 1-4 | — | 네트워크 (epoll, Session, Service) | ⬜ |
+| 1-4 | [Phase1-4_Network.md](Phase1-4_Network.md) | 네트워크 (epoll, Session, Service) | 🟡 진행 중 |
 | 1-5 | — | 버퍼 & 패킷 조립 | ⬜ |
 | 1-6 | — | Job 시스템 | ⬜ |
 
