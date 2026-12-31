@@ -1,14 +1,12 @@
 ﻿#include "pch.h"
-#include <Windows.h>
+#include <string>
 #include "ThreadManager.h"
 #include "Test.h"
+#include "Benchmark.h"
 
 
 int main(int argc, char* argv[])
 {
-	// exe의 문자열은 UTF-8(/utf-8)이므로 콘솔도 UTF-8로 해석하게 맞춘다 (기본값 CP949면 한글이 깨진다)
-	::SetConsoleOutputCP(CP_UTF8);
-
 	CoreGlobal coreGlobal;
 	std::cout << "GameServer Start" << std::endl;
 
@@ -21,9 +19,41 @@ int main(int argc, char* argv[])
 
 	XnewXdelete();
 	StompAllocFree();
+	StompNoLeak();
+	StompGuardPage();
 	MemoryHeaderAttachDetach();
+	LockFreeStackAba();
 	MemoryPoolReuse();
+	MallocMemoryPoolNoReserve();
 	MemoryPoolConcurrent();
+	MemoryAllocReuse();
+	MemoryBoundarySizes();
+	MemoryConcurrent();
+	PoolAllocatorAllocFree();
+	XnewPoolReuse();
+	MakeSharedRefCount();
+	MakeSharedPoolReuse();
+	MakeSharedWeakHoldsBlock();
+	StlAllocatorAllocFree();
+	StlAllocatorContainers();
+	ContainerAliases();
+	ContainerString();
+	ObjectPoolPopPush();
+	ObjectPoolConcurrent();
+	ObjectPoolMakeShared();
+
+	// 벤치마크는 10초쯤 걸리므로 "./GameServer bench"로 실행했을 때만 잰다 (Release에서만 측정)
+	if (argc > 1 && std::string(argv[1]) == "bench")
+	{
+		BenchMallocSingle();
+		BenchPoolSingle(MemoryPoolType::Malloc, "MallocPool");
+		BenchPoolSingle(MemoryPoolType::Mutex, "MutexPool");
+		BenchPoolSingle(MemoryPoolType::LockFree, "LockFreePool");
+		BenchMallocMulti();
+		BenchPoolMulti(MemoryPoolType::Malloc, "MallocPool");
+		BenchPoolMulti(MemoryPoolType::Mutex, "MutexPool");
+		BenchPoolMulti(MemoryPoolType::LockFree, "LockFreePool");
+	}
 
 	// 크래시 테스트: 하나씩 주석을 풀고 실행 → 크래시 확인 후 다시 주석 처리
 	// CrashInvalidUnlockOrder();
@@ -33,6 +63,7 @@ int main(int argc, char* argv[])
 	// CrashStompUseAfterFree();
 	// CrashStompOverflow();
 	// CrashMemoryPoolDoublePush();
+	// CrashMemoryDoubleRelease();
 
 	std::cout << "GameServer End" << std::endl;
 }

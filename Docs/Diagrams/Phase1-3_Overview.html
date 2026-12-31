@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>메모리 할당 전체 구조</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* 색은 의미로만 쓴다: header(메타·풀 안) / data(사용자 데이터·사용 중) / free(빈칸·낭비) / accent(포인터·현재 선택) / danger(크래시·Debug) */
+:root {
+  --bg: #f3f5f7; --surface: #ffffff; --ink: #18212b; --muted: #5b6876; --line: #d3dae2;
+  --header: #0f7b72; --header-soft: #d5efec;
+  --data: #2f5fb3; --data-soft: #dce6f8;
+  --free: #8a96a3; --free-soft: #e7ebef;
+  --accent: #c26a12; --accent-soft: #f7e6d3;
+  --danger: #b83a3a;
+  --f-body: "IBM Plex Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+  --f-mono: "JetBrains Mono", Consolas, "D2Coding", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12171d; --surface: #1a2129; --ink: #e4e9ef; --muted: #98a5b3; --line: #2f3a46;
+    --header: #3cc2b5; --header-soft: #173a38; --data: #7aa2f0; --data-soft: #1e2c47;
+    --free: #7d8996; --free-soft: #232b34; --accent: #f0a050; --accent-soft: #3d2c1a; --danger: #e57373;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12171d; --surface: #1a2129; --ink: #e4e9ef; --muted: #98a5b3; --line: #2f3a46;
+  --header: #3cc2b5; --header-soft: #173a38; --data: #7aa2f0; --data-soft: #1e2c47;
+  --free: #7d8996; --free-soft: #232b34; --accent: #f0a050; --accent-soft: #3d2c1a; --danger: #e57373;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.65; }
+.wrap {
+  max-width: 920px; margin: 0 auto; padding-block: 40px 72px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 44px;
+}
+header h1 { font-size: 30px; line-height: 1.25; margin: 0 0 8px; text-wrap: balance; letter-spacing: -0.01em; }
+header p { margin: 0; color: var(--muted); max-width: 65ch; }
+.eyebrow { font-family: var(--f-mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); margin-bottom: 6px; }
+section { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+h2 { font-size: 20px; margin: 0; text-wrap: balance; }
+h3 { font-size: 15px; margin: 0; }
+p { margin: 0; max-width: 68ch; }
+.muted { color: var(--muted); }
+code, .mono { font-family: var(--f-mono); font-size: 0.88em; font-variant-numeric: tabular-nums; }
+code { background: var(--free-soft); padding: 1px 5px; border-radius: 4px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; min-width: 0; }
+.scroll { overflow-x: auto; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--muted); }
+.legend span::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; background: var(--c); }
+.chip { display: inline-block; font-family: var(--f-mono); font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid currentColor; vertical-align: 1px; white-space: nowrap; }
+.chip.done { color: var(--header); }
+.chip.now { color: var(--accent); }
+.chip.next { color: var(--muted); }
+button { font: inherit; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+
+/* ── 구조 그림 ── */
+.wrap { gap: 32px; }
+svg { display: block; width: 100%; min-width: 600px; }
+svg text { font-family: var(--f-body); fill: var(--ink); }
+.th { font-size: 14px; font-weight: 500; }
+.ts { font-size: 12px; fill: var(--muted); }
+.n rect { stroke: var(--line); stroke-width: 1; }
+.use rect { fill: var(--data-soft); }  .pick rect { fill: var(--accent-soft); }
+.pool rect { fill: var(--header-soft); }  .etc rect { fill: var(--free-soft); }
+.bug rect { fill: color-mix(in srgb, var(--danger) 16%, var(--surface)); }
+.e path { fill: none; stroke: var(--free); stroke-width: 1.5; }
+.n, .e { transition: opacity .2s; }
+.off { opacity: .22; }
+.n.on rect { stroke: var(--accent); stroke-width: 2; }
+.e.on path { stroke: var(--accent); stroke-width: 2.5; }
+@media (prefers-reduced-motion: reduce) { .n, .e { transition: none; } }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.row > span { width: 72px; font-size: 13px; color: var(--muted); }
+.row button { font-size: 13px; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.row button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 700; }
+.row input[type=range] { flex: 1 1 180px; accent-color: var(--accent); }
+.controls2 { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
+.result { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; min-height: 4.4em; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="eyebrow">Phase 1-3 · 메모리</div>
+  <h1>메모리 할당 전체 구조</h1>
+  <p>메모리를 달라는 요청이 <code>xnew</code>에서 <code>MemoryPool</code>까지 어디를 거쳐 가는지 한 장으로 봅니다. 화살표는 부르는 방향입니다.</p>
+</header>
+<section>
+  <h2>1. 요청 하나 따라가기</h2>
+  <p class="muted">누가, 어떤 빌드에서, 몇 바이트를 요청하는지 고르면 지나가는 길만 진하게 보입니다.</p>
+  <div class="panel">
+    <div class="controls2">
+      <div class="row" id="who"><span>누가</span><button data-v="all">전체 보기</button><button data-v="xnew">xnew</button><button data-v="shared">MakeShared</button><button data-v="cont">Vector, Map</button><button data-v="obj">ObjectPool</button></div>
+      <div class="row" id="build"><span>빌드</span><button data-v="release">Release</button><button data-v="debug">Debug</button></div>
+      <div class="row"><span>요청 크기</span><input id="size" type="range" min="1" max="6000" value="100" aria-label="요청 크기"><span class="mono" id="sizeText" style="width:9em"></span><button id="s1">4080</button><button id="s2">4081</button></div>
+    </div>
+    <div class="scroll" style="overflow-y:hidden"><svg viewBox="0 0 680 606" role="img" aria-label="메모리 할당 전체 구조"><defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5"/></marker></defs><g class="n use" data-n="xnew"><rect x="20" y="8" width="150" height="46" rx="8"/><text class="th" x="95" y="27" text-anchor="middle">xnew / xdelete</text><text class="ts" x="95" y="44" text-anchor="middle">객체 하나</text></g><g class="n use" data-n="shared"><rect x="190" y="8" width="140" height="46" rx="8"/><text class="th" x="260" y="27" text-anchor="middle">MakeShared</text><text class="ts" x="260" y="44" text-anchor="middle">SharedPtr 객체</text></g><g class="n use" data-n="cont"><rect x="350" y="8" width="140" height="46" rx="8"/><text class="th" x="420" y="27" text-anchor="middle">Vector, Map ...</text><text class="ts" x="420" y="44" text-anchor="middle">컨테이너</text></g><g class="n use" data-n="obj"><rect x="520" y="8" width="140" height="46" rx="8"/><text class="th" x="590" y="27" text-anchor="middle">ObjectPool&lt;T&gt;</text><text class="ts" x="590" y="44" text-anchor="middle">타입 전용</text></g><g class="n pick" data-n="stl"><rect x="190" y="88" width="300" height="46" rx="8"/><text class="th" x="340" y="107" text-anchor="middle">StlAllocator</text><text class="ts" x="340" y="124" text-anchor="middle">표준 라이브러리에 맞춰 주는 어댑터</text></g><g class="n pick" data-n="def"><rect x="20" y="170" width="470" height="46" rx="8"/><text class="th" x="255" y="189" text-anchor="middle">DefaultAllocator</text><text class="ts" x="255" y="206" text-anchor="middle">빌드에 따라 할당기를 하나 고른다</text></g><g class="n pool" data-n="pa"><rect x="20" y="264" width="200" height="46" rx="8"/><text class="th" x="120" y="283" text-anchor="middle">PoolAllocator</text><text class="ts" x="120" y="300" text-anchor="middle">GMemory에 넘긴다</text></g><g class="n bug" data-n="stomp"><rect x="300" y="264" width="190" height="46" rx="8"/><text class="th" x="395" y="283" text-anchor="middle">StompAllocator</text><text class="ts" x="395" y="300" text-anchor="middle">버그를 잡는다 (mmap)</text></g><g class="n pool" data-n="mem"><rect x="20" y="346" width="200" height="46" rx="8"/><text class="th" x="120" y="365" text-anchor="middle">Memory (GMemory)</text><text class="ts" x="120" y="382" text-anchor="middle">크기에 맞는 풀을 고른다</text></g><g class="n etc" data-n="direct"><rect x="300" y="346" width="190" height="46" rx="8"/><text class="th" x="395" y="365" text-anchor="middle">직접 할당</text><text class="ts" x="395" y="382" text-anchor="middle">aligned_alloc / free</text></g><g class="n pool" data-n="mp"><rect x="20" y="440" width="640" height="46" rx="8"/><text class="th" x="340" y="459" text-anchor="middle">MemoryPool (부모)</text><text class="ts" x="340" y="476" text-anchor="middle">검사, 개수 세기, 할당과 해제</text></g><g class="n etc" data-n="malloc"><rect x="20" y="552" width="200" height="46" rx="8"/><text class="th" x="120" y="571" text-anchor="middle">MallocMemoryPool</text><text class="ts" x="120" y="588" text-anchor="middle">보관하지 않음 (비교용)</text></g><g class="n pool" data-n="mutex"><rect x="240" y="552" width="200" height="46" rx="8"/><text class="th" x="340" y="571" text-anchor="middle">MutexMemoryPool</text><text class="ts" x="340" y="588" text-anchor="middle">지금 사용 중</text></g><g class="n etc" data-n="lf"><rect x="460" y="552" width="200" height="46" rx="8" stroke-dasharray="5 4"/><text class="th" x="560" y="571" text-anchor="middle">LockFreeMemoryPool</text><text class="ts" x="560" y="588" text-anchor="middle">만들 차례 (LockFreeStack)</text></g><g class="e" data-e="xnew-def"><path d="M95 54V168" marker-end="url(#a)"/></g><g class="e" data-e="shared-stl"><path d="M260 54V86" marker-end="url(#a)"/></g><g class="e" data-e="cont-stl"><path d="M420 54V86" marker-end="url(#a)"/></g><g class="e" data-e="stl-def"><path d="M340 134V168" marker-end="url(#a)"/></g><g class="e" data-e="def-pa"><path d="M120 216V262" marker-end="url(#a)"/><text class="ts" x="128" y="244" text-anchor="start">Release</text></g><g class="e" data-e="def-stomp"><path d="M395 216V262" marker-end="url(#a)"/><text class="ts" x="403" y="244" text-anchor="start">Debug</text></g><g class="e" data-e="pa-mem"><path d="M120 310V344" marker-end="url(#a)"/></g><g class="e" data-e="mem-mp"><path d="M120 392V438" marker-end="url(#a)"/><text class="ts" x="128" y="420" text-anchor="start">4096바이트 이하: 풀 48개 중 하나</text></g><g class="e" data-e="mem-direct"><path d="M220 369H298" marker-end="url(#a)"/><text class="ts" x="259" y="360" text-anchor="middle">4096 초과</text></g><g class="e" data-e="obj-stomp"><path d="M550 54V287H492" marker-end="url(#a)"/><text class="ts" x="542" y="244" text-anchor="end">Debug</text></g><g class="e" data-e="obj-mp"><path d="M630 54V438" marker-end="url(#a)"/><text class="ts" x="622" y="420" text-anchor="end">Release: 전용 풀 1개</text></g><g class="e" data-e="mp-malloc"><path d="M340 520H120V550" marker-end="url(#a)"/></g><g class="e" data-e="mp-lf"><path d="M340 520H560V550" marker-end="url(#a)"/></g><g class="e" data-e="mp-mutex"><path d="M340 486V550" marker-end="url(#a)"/><text class="ts" x="348" y="508" text-anchor="start">Create(종류)로 하나를 고른다</text></g></svg></div>
+    <div class="result" id="result" aria-live="polite"></div>
+  </div>
+  <div class="legend"><span style="--c:var(--data-soft)">사용하는 쪽</span><span style="--c:var(--accent-soft)">연결하고 고르는 곳</span><span style="--c:var(--header-soft)">풀 경로</span><span style="--c:color-mix(in srgb, var(--danger) 16%, var(--surface))">Debug 전용</span><span style="--c:var(--free-soft)">그 밖</span></div>
+</section>
+<section>
+  <h2>2. 각자 하는 일</h2>
+  <div class="panel scroll"><table>
+    <tr><th>이름</th><th>하는 일</th></tr>
+    <tr><td><code>xnew</code></td><td>메모리를 받고, 그 위에서 생성자를 부른다</td></tr>
+    <tr><td><code>StlAllocator</code></td><td>표준 라이브러리가 요구하는 모양에 맞춰 <code>DefaultAllocator</code>로 넘긴다. 메모리를 직접 관리하지 않는다</td></tr>
+    <tr><td><code>DefaultAllocator</code></td><td>Debug는 <code>StompAllocator</code>, Release는 <code>PoolAllocator</code>인 별칭</td></tr>
+    <tr><td><code>Memory</code></td><td>크기를 보고 <b>어느 풀인지 고른다</b>. 하나뿐이다 (<code>GMemory</code>)</td></tr>
+    <tr><td><code>MemoryPool</code></td><td>한 가지 크기의 블록을 <b>보관하고 내준다</b>. <code>Memory</code>에 48개, Release의 <code>ObjectPool</code>은 타입마다 1개</td></tr>
+    <tr><td><code>ObjectPool</code></td><td>타입 하나만 담으므로 크기로 풀을 고를 필요가 없다. <code>Memory</code>를 거치지 않는다</td></tr>
+  </table></div>
+</section>
+<section>
+  <h2>3. 기억할 것</h2>
+  <div class="panel"><ul style="margin:0;padding-left:20px">
+    <li>Debug에서는 모든 길이 <code>StompAllocator</code>로 모인다. 풀의 동작을 보려면 Release로 실행한다.</li>
+    <li>Release에서는 큰 요청만 빼고 모두 <code>MemoryPool</code>로 모인다. 맨 아래 구현을 바꿔도 위쪽 코드는 그대로다.</li>
+    <li>헤더 16바이트가 붙으므로 요청 크기로는 4080바이트까지 풀을 쓴다. 이 한도는 <code>Memory</code>의 규칙이고, <code>ObjectPool</code>에는 없다.</li>
+    <li><code>ObjectPool::MakeShared</code>는 객체를 전용 풀에서, 컨트롤 블록(참조 카운트)을 <code>StlAllocator</code>에서 따로 받는다.</li>
+  </ul></div>
+</section>
+</div>
+<script>
+const state = { who: "xnew", build: "release", size: 100 };
+const HEADER = 16, MAX = 4096;
+// Memory 생성자와 같은 규칙: 32~1024는 32씩, ~2048은 128씩, ~4096은 256씩
+const pools = [];
+for (let b = 32; b <= 1024; b += 32) pools.push(b);
+for (let b = 1152; b <= 2048; b += 128) pools.push(b);
+for (let b = 2304; b <= 4096; b += 256) pools.push(b);
+const code = t => "<code>" + t + "</code>";
+
+function route() {
+  const block = state.size + HEADER;
+  if (state.who === "obj") {
+    if (state.build === "debug") return [["obj", "stomp"], code("ObjectPool") + "도 Debug에서는 " + code("StompAllocator") + "를 씁니다. 전용 풀은 쓰지 않습니다."];
+    return [["obj", "mp", "mutex"], "타입 전용 풀로 바로 갑니다. " + code("Memory") + "를 거치지 않으므로 4096 한도와 관계없습니다."];
+  }
+  const start = state.who === "xnew" ? ["xnew", "def"] : [state.who, "stl", "def"];
+  if (state.build === "debug") return [[...start, "stomp"], "Debug이므로 크기와 관계없이 " + code("StompAllocator") + "가 " + code("mmap") + "으로 받습니다."];
+  const sum = state.size + " + 헤더 16 = <b>" + block + "바이트</b>. ";
+  if (block > MAX) return [[...start, "pa", "mem", "direct"], sum + "4096을 넘으므로 풀에 넣지 않고 직접 할당합니다. 돌려받으면 바로 " + code("free") + "합니다."];
+  return [[...start, "pa", "mem", "mp", "mutex"], sum + "이 크기를 담는 가장 작은 <b>" + pools.find(b => b >= block) + "바이트 풀</b>에서 꺼냅니다."];
+}
+
+function render() {
+  for (const key of ["who", "build"])
+    document.querySelectorAll("#" + key + " button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === state[key])));
+  document.getElementById("size").value = state.size;
+  document.getElementById("sizeText").textContent = state.size + "바이트";
+  const all = state.who === "all";
+  const [path, text] = all ? [[], "전체 구조입니다. 위에서 누가 요청하는지 고르면 한 길만 보여 줍니다."] : route();
+  const edges = path.slice(1).map((n, i) => path[i] + "-" + n);
+  document.querySelectorAll("[data-n], [data-e]").forEach(g => {
+    const on = g.dataset.n ? path.includes(g.dataset.n) : edges.includes(g.dataset.e);
+    g.classList.toggle("on", on);
+    g.classList.toggle("off", !all && !on);
+  });
+  document.getElementById("result").innerHTML = text;
+}
+for (const key of ["who", "build"])
+  document.getElementById(key).addEventListener("click", ev => { if (ev.target.dataset.v) { state[key] = ev.target.dataset.v; render(); } });
+document.getElementById("size").addEventListener("input", ev => { state.size = Number(ev.target.value); render(); });
+document.getElementById("s1").addEventListener("click", () => { state.size = 4080; render(); });
+document.getElementById("s2").addEventListener("click", () => { state.size = 4081; render(); });
+render();
+</script>
+</body>
+</html>

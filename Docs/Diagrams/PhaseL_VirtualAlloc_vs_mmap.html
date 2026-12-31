@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VirtualAlloc과 mmap의 할당 차이</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* 색은 의미로만 쓴다: header(메타·풀 안) / data(사용자 데이터·사용 중) / free(빈칸·낭비) / accent(포인터·현재 선택) / danger(크래시·Debug) */
+:root {
+  --bg: #f3f5f7; --surface: #ffffff; --ink: #18212b; --muted: #5b6876; --line: #d3dae2;
+  --header: #0f7b72; --header-soft: #d5efec;
+  --data: #2f5fb3; --data-soft: #dce6f8;
+  --free: #8a96a3; --free-soft: #e7ebef;
+  --accent: #c26a12; --accent-soft: #f7e6d3;
+  --danger: #b83a3a;
+  --f-body: "IBM Plex Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+  --f-mono: "JetBrains Mono", Consolas, "D2Coding", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12171d; --surface: #1a2129; --ink: #e4e9ef; --muted: #98a5b3; --line: #2f3a46;
+    --header: #3cc2b5; --header-soft: #173a38; --data: #7aa2f0; --data-soft: #1e2c47;
+    --free: #7d8996; --free-soft: #232b34; --accent: #f0a050; --accent-soft: #3d2c1a; --danger: #e57373;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12171d; --surface: #1a2129; --ink: #e4e9ef; --muted: #98a5b3; --line: #2f3a46;
+  --header: #3cc2b5; --header-soft: #173a38; --data: #7aa2f0; --data-soft: #1e2c47;
+  --free: #7d8996; --free-soft: #232b34; --accent: #f0a050; --accent-soft: #3d2c1a; --danger: #e57373;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.65; }
+.wrap {
+  max-width: 920px; margin: 0 auto; padding-block: 40px 72px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 44px;
+}
+header h1 { font-size: 30px; line-height: 1.25; margin: 0 0 8px; text-wrap: balance; letter-spacing: -0.01em; }
+header p { margin: 0; color: var(--muted); max-width: 65ch; }
+.eyebrow { font-family: var(--f-mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); margin-bottom: 6px; }
+section { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+h2 { font-size: 20px; margin: 0; text-wrap: balance; }
+h3 { font-size: 15px; margin: 0; }
+p { margin: 0; max-width: 68ch; }
+.muted { color: var(--muted); }
+code, .mono { font-family: var(--f-mono); font-size: 0.88em; font-variant-numeric: tabular-nums; }
+code { background: var(--free-soft); padding: 1px 5px; border-radius: 4px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; min-width: 0; }
+.scroll { overflow-x: auto; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--muted); }
+.legend span::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; background: var(--c); }
+.chip { display: inline-block; font-family: var(--f-mono); font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid currentColor; vertical-align: 1px; white-space: nowrap; }
+.chip.done { color: var(--header); }
+.chip.now { color: var(--accent); }
+.chip.next { color: var(--muted); }
+button { font: inherit; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ── 단계 재생기 ── */
+.stepper { display: flex; flex-direction: column; gap: 12px; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.controls button { font-family: var(--f-mono); font-size: 13px; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.controls button:hover { border-color: var(--accent); color: var(--accent); }
+.controls button:disabled { opacity: 0.4; cursor: default; }
+.controls .pos { margin-left: auto; font-family: var(--f-mono); font-size: 12px; color: var(--muted); }
+.caption { font-size: 14px; min-height: 2.6em; }
+.caption b { color: var(--accent); }
+.stage { min-height: 120px; }
+
+/* ── 주소 띠: 4KB 페이지 칸 ── */
+.os { display: flex; flex-direction: column; gap: 6px; margin-bottom: 18px; }
+.os h3 { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.zones { display: flex; gap: 10px; min-width: 660px; }
+.zone { flex: 1; }
+.zone .lab { font-family: var(--f-mono); font-size: 11px; color: var(--muted); }
+.cells { display: grid; grid-template-columns: repeat(16, 1fr); gap: 2px; }
+.cell { height: 34px; border-radius: 3px; border: 1px dashed var(--line); display: flex; align-items: center; justify-content: center; font-family: var(--f-mono); font-size: 12px; font-weight: 600; transition: background .2s, border-color .2s; }
+.cell.a { background: var(--data-soft); border: 1px solid var(--data); color: var(--data); }
+.cell.b { background: var(--header-soft); border: 1px solid var(--header); color: var(--header); }
+.cell.g { background: repeating-linear-gradient(45deg, var(--danger) 0 3px, transparent 3px 7px); border: 1px solid var(--danger); }
+.cell.waste { background: repeating-linear-gradient(45deg, var(--free-soft) 0 4px, transparent 4px 8px); border: 1px solid var(--line); }
+.cell.next { border: 2px solid var(--accent); color: var(--accent); }
+.cell.hit { outline: 3px solid var(--accent); outline-offset: 1px; }
+.verdict { font-size: 14px; font-weight: 700; min-height: 1.7em; }
+.verdict.ok { color: var(--header); } .verdict.bad { color: var(--danger); }
+.inp { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.inp input[type=range] { flex: 1 1 240px; accent-color: var(--accent); }
+.inp output { font-family: var(--f-mono); font-weight: 600; min-width: 64px; }
+.inp button { font-family: var(--f-mono); font-size: 13px; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.inp button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.bar { height: 28px; border-radius: 5px; border: 1px solid var(--line); background: var(--free-soft); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--data); transition: width .15s; }
+.bar.addr i { background: var(--header); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; min-width: 520px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.stack { display: flex; flex-direction: column; gap: 14px; }
+
+@media (max-width: 720px) { header h1 { font-size: 25px; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="eyebrow">OogieEngine Server · Phase L</div>
+  <h1>VirtualAlloc과 mmap: 옆 칸이 비어 있나, 붙어 있나</h1>
+  <p>같은 <code>StompAllocator</code>인데 Windows에서는 오버플로가 잡히고 Linux에서는 놓친 이유를 주소 칸으로 본다. 작은 칸 하나가 4KB 페이지다.</p>
+</header>
+
+<section>
+  <h2>1. 두 번 할당하고, 한 번 넘쳐 보기</h2>
+  <p class="muted">다음 ▶을 눌러 한 단계씩 본다. 주소는 왼쪽이 낮고 오른쪽이 높다. 객체는 페이지 끝에 붙어 있어서 조금만 넘쳐도 오른쪽 칸을 건드린다.</p>
+  <div class="panel stepper" id="compare">
+    <div class="legend">
+      <span style="--c: var(--data)">할당 A</span>
+      <span style="--c: var(--header)">할당 B</span>
+      <span style="--c: var(--danger)">가드 페이지 (접근 금지)</span>
+      <span style="--c: var(--accent)">넘친 쓰기가 닿은 칸</span>
+    </div>
+    <div class="controls">
+      <button type="button" data-act="first" aria-label="처음으로">⟲ 처음</button>
+      <button type="button" data-act="prev" aria-label="이전 단계">◀ 이전</button>
+      <button type="button" data-act="next" aria-label="다음 단계">다음 ▶</button>
+      <button type="button" data-act="play" aria-pressed="false">⏯ 자동</button>
+      <span class="pos" data-role="pos"></span>
+    </div>
+    <div class="caption" data-role="caption" aria-live="polite"></div>
+    <div class="stage scroll" data-role="stage"></div>
+  </div>
+  <p class="muted">Windows의 B 위치는 예시다. 실제로는 다른 64KB 배수 주소일 수도 있다. Linux의 위치 관계(새 할당이 바로 앞 칸에 붙음)는 Ubuntu 22.04에서 주소를 출력해 확인한 것이고, 항상 붙는다는 보장은 없다. <code>StompAllocator</code>의 크기 기록 페이지는 그림에서 생략했다.</p>
+</section>
+
+<section>
+  <h2>2. Windows의 빈 칸은 몇 개일까</h2>
+  <p class="muted">Windows에서 새 할당은 64KB의 배수 주소에서만 시작한다. 그래서 남은 칸은 새 할당이 쓸 수 없다. 크기를 바꿔 보자.</p>
+  <div class="panel stack">
+    <div class="inp">
+      <label for="kb">할당 크기</label>
+      <input type="range" id="kb" min="4" max="192" step="4" value="4">
+      <output id="kbOut" for="kb"></output>
+    </div>
+    <div class="inp" id="presets">
+      <button type="button" data-kb="4">4KB</button>
+      <button type="button" data-kb="20">20KB</button>
+      <button type="button" data-kb="64">64KB</button>
+      <button type="button" data-kb="68">68KB</button>
+      <button type="button" data-kb="128">128KB</button>
+    </div>
+    <div class="legend">
+      <span style="--c: var(--data)">할당한 페이지</span>
+      <span style="--c: var(--free-soft)">빈 주소 (새 할당 불가, 접근하면 크래시)</span>
+      <span style="--c: var(--accent)">다음 할당이 시작할 수 있는 가장 가까운 칸</span>
+    </div>
+    <div class="scroll"><div id="grid" class="stack" style="min-width:330px;gap:4px"></div></div>
+    <div class="verdict" id="gridVerdict" aria-live="polite"></div>
+    <p class="muted">Linux의 <code>mmap</code>은 4KB마다 시작할 수 있어서 크기와 상관없이 이런 빈 칸이 보장되지 않는다.</p>
+  </div>
+</section>
+
+<section>
+  <h2>3. 주소를 받는 것과 RAM을 쓰는 것</h2>
+  <p class="muted">Linux에서 <code>mmap</code>으로 100MB를 받은 상태다. 값을 쓴 만큼만 RAM이 붙는다.</p>
+  <div class="panel stack">
+    <div class="inp">
+      <label for="mb">값을 쓴 크기</label>
+      <input type="range" id="mb" min="0" max="100" step="5" value="0">
+      <output id="mbOut" for="mb"></output>
+    </div>
+    <div><div class="muted">받은 주소: 100MB</div><div class="bar addr"><i style="width:100%"></i></div></div>
+    <div><div class="muted">연결된 RAM: 약 <span class="mono" id="ramTxt"></span></div><div class="bar"><i id="ramBar"></i></div></div>
+    <p class="muted">실제 측정: 받은 직후 RAM 사용량은 약 1.9MB로 그대로였고, 50MB에 쓴 뒤 약 53MB가 됐다. 그래서 위의 빈 주소는 RAM을 낭비하지 않는다.</p>
+  </div>
+</section>
+
+<section>
+  <h2>4. 정리</h2>
+  <div class="panel scroll">
+    <table>
+      <thead><tr><th></th><th>Windows <code>VirtualAlloc</code></th><th>Linux <code>mmap</code></th></tr></thead>
+      <tbody>
+        <tr><th>페이지 크기 (x64)</th><td>4KB</td><td>4KB</td></tr>
+        <tr><th>시작 주소 단위</th><td>64KB</td><td>4KB</td></tr>
+        <tr><th>작은 할당의 오른쪽 칸</th><td>비어 있음</td><td>다른 할당일 수 있음</td></tr>
+        <tr><th>오버플로 검출</th><td>빈 칸 덕분에 잡힘. 64KB 배수 크기면 놓칠 수 있음</td><td>가드 페이지를 직접 둬야 확실함</td></tr>
+        <tr><th>해제할 때 크기</th><td>OS가 기억</td><td><code>munmap</code>에 직접 넘김</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+</div>
+
+<script>
+// 단계 재생기: frames = [{ caption: "HTML 문자열", render: function (stage) { stage.innerHTML = ...; } }, ...]
+function Stepper(root, frames, intervalMs) {
+  var index = 0, timer = null;
+  var pos = root.querySelector('[data-role="pos"]');
+  var caption = root.querySelector('[data-role="caption"]');
+  var stage = root.querySelector('[data-role="stage"]');
+  var btn = {};
+  root.querySelectorAll('[data-act]').forEach(function (b) { btn[b.getAttribute('data-act')] = b; });
+
+  function show(i) {
+    index = Math.max(0, Math.min(frames.length - 1, i));
+    caption.innerHTML = frames[index].caption;
+    frames[index].render(stage);
+    pos.textContent = (index + 1) + ' / ' + frames.length;
+    btn.first.disabled = btn.prev.disabled = (index === 0);
+    btn.next.disabled = (index === frames.length - 1);
+    if (index === frames.length - 1) stop();
+  }
+  function stop() { if (timer) { clearInterval(timer); timer = null; } btn.play.setAttribute('aria-pressed', 'false'); }
+  function play() {
+    if (timer) { stop(); return; }
+    if (index === frames.length - 1) show(0);
+    btn.play.setAttribute('aria-pressed', 'true');
+    timer = setInterval(function () { show(index + 1); }, intervalMs || 1200);
+  }
+  btn.first.addEventListener('click', function () { stop(); show(0); });
+  btn.prev.addEventListener('click', function () { stop(); show(index - 1); });
+  btn.next.addEventListener('click', function () { stop(); show(index + 1); });
+  btn.play.addEventListener('click', play);
+
+  // #step=N 으로 시작 단계 지정 (스크린샷 확인용)
+  var m = /step=(\d+)/.exec(location.hash);
+  show(m ? Number(m[1]) - 1 : 0);
+}
+
+// ── 1. 비교 재생기 ──
+// marks: { 칸 번호: 'a' | 'b' | 'g' }, hit: 넘친 쓰기가 닿은 칸 번호
+function strip(title, note, marks, hit, zoneLabels) {
+  var html = '<div class="os"><h3>' + title + ' <span class="muted" style="font-weight:400">' + note + '</span></h3><div class="zones">';
+  for (var z = 0; z < 2; ++z) {
+    html += '<div class="zone"><div class="lab">' + zoneLabels[z] + '</div><div class="cells">';
+    for (var c = 0; c < 16; ++c) {
+      var n = z * 16 + c, m = marks[n] || '';
+      html += '<div class="cell ' + m + (n === hit ? ' hit' : '') + '">' + (n === hit ? '✕' : m === 'a' ? 'A' : m === 'b' ? 'B' : '') + '</div>';
+    }
+    html += '</div></div>';
+  }
+  return html + '</div>';
+}
+function verdict(cls, text) { return '<div class="verdict ' + cls + '">' + text + '</div></div>'; }
+var WIN = ['64KB 구간 (0x10000~)', '다음 64KB 구간 (0x20000~)'];
+var LIN = ['주소 (예시)', '이어지는 주소'];
+
+function frame(caption, win, winHit, winV, lin, linHit, linV) {
+  return { caption: caption, render: function (s) {
+    s.innerHTML = strip('Windows', '64KB 배수에서만 시작', win, winHit, WIN) + verdict(winV[0], winV[1])
+      + strip('Linux', '4KB마다 시작 가능', lin, linHit, LIN) + verdict(linV[0], linV[1]);
+  } };
+}
+var none = ['', ''];
+Stepper(document.getElementById('compare'), [
+  frame('처음: 아무것도 할당하지 않았다. 모든 칸은 등록되지 않은 주소라서 접근하면 크래시가 난다.', {}, -1, none, {}, -1, none),
+  frame('<b>A를 할당</b>: 두 OS 모두 4KB 한 칸을 받는다. 아직은 차이가 없다.', { 0: 'a' }, -1, none, { 20: 'a' }, -1, none),
+  frame('<b>B를 할당</b>: Windows는 다음 64KB 구간으로 건너뛴다. Linux는 A 바로 앞 칸에 붙인다. (새 할당을 낮은 주소 쪽으로 채워 나간다)', { 0: 'a', 16: 'b' }, -1, none, { 20: 'a', 19: 'b' }, -1, none),
+  frame('<b>B에서 1바이트 넘쳐 쓰기</b>: 오른쪽 칸에 쓰게 된다. 그 칸이 비었는지, 다른 할당인지가 결과를 가른다.', { 0: 'a', 16: 'b' }, 17, ['ok', '빈 주소 → 그 줄에서 바로 크래시 (버그 발견)'], { 20: 'a', 19: 'b' }, 20, ['bad', 'A를 덮어씀 → 크래시 없이 통과 (버그를 놓침)']),
+  frame('<b>해결: 가드 페이지</b>. Linux에서 할당할 때 오른쪽 한 칸을 함께 받아 접근 금지로 만든다.', { 0: 'a', 16: 'b' }, -1, none, { 20: 'a', 21: 'g', 18: 'b', 19: 'g' }, -1, none),
+  frame('<b>다시 B에서 넘쳐 쓰기</b>: 이제 오른쪽은 항상 가드 페이지다. 옆에 어떤 할당이 오더라도 막힌다.', { 0: 'a', 16: 'b' }, 17, ['ok', '빈 주소 → 크래시'], { 20: 'a', 21: 'g', 18: 'b', 19: 'g' }, 19, ['ok', '가드 페이지 → 그 줄에서 바로 크래시 (버그 발견)'])
+], 2600);
+
+// ── 2. 빈 칸 계산 ──
+var PAGE_KB = 4, ZONE_PAGES = 16;
+var kb = document.getElementById('kb');
+function renderGrid() {
+  var size = Number(kb.value), pages = size / PAGE_KB;
+  var zones = Math.ceil(pages / ZONE_PAGES), next = zones * ZONE_PAGES, empty = next - pages;
+  var html = '';
+  for (var z = 0; z <= zones; ++z) {
+    html += '<div class="cells">';
+    for (var c = 0; c < ZONE_PAGES; ++c) {
+      var n = z * ZONE_PAGES + c;
+      html += '<div class="cell ' + (n < pages ? 'a' : n < next ? 'waste' : n === next ? 'next' : '') + '">' + (n === next ? '▶' : '') + '</div>';
+    }
+    html += '</div>';
+  }
+  document.getElementById('grid').innerHTML = html;
+  document.getElementById('kbOut').textContent = size + 'KB';
+  var v = document.getElementById('gridVerdict');
+  v.className = 'verdict ' + (empty > 0 ? 'ok' : 'bad');
+  v.textContent = empty > 0
+    ? pages + '칸 사용, 빈 칸 ' + empty + '개 (' + empty * PAGE_KB + 'KB) → 넘치면 크래시'
+    : pages + '칸 사용, 빈 칸 0개 → 바로 옆에 다른 할당이 올 수 있어 Windows도 놓칠 수 있다';
+  document.querySelectorAll('#presets button').forEach(function (b) {
+    b.setAttribute('aria-pressed', String(Number(b.getAttribute('data-kb')) === size));
+  });
+}
+kb.addEventListener('input', renderGrid);
+document.querySelectorAll('#presets button').forEach(function (b) {
+  b.addEventListener('click', function () { kb.value = b.getAttribute('data-kb'); renderGrid(); });
+});
+renderGrid();
+
+// ── 3. 주소와 RAM ──
+var mb = document.getElementById('mb');
+function renderRam() {
+  document.getElementById('mbOut').textContent = mb.value + 'MB';
+  document.getElementById('ramTxt').textContent = mb.value + 'MB';
+  document.getElementById('ramBar').style.width = mb.value + '%';
+}
+mb.addEventListener('input', renderRam);
+renderRam();
+</script>
+</body>
+</html>
