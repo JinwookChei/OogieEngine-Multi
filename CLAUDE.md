@@ -50,6 +50,7 @@ Server/             OogieEngine_Server (Ubuntu, CMake, C++17) — ServerCore / G
 MMOServer_example/  강의 소스 (참고용, git 제외)
 Plan.md             로드맵 + 할 일 체크리스트
 Docs/Study/         학습 정리 문서 (Notion 가져오기용 Markdown, Phase별)
+Docs/Portfolio/     포트폴리오 자료 (소재별 Markdown, Notion 포트폴리오 소스 페이지와 같은 내용)
 Docs/Diagrams/      학습용 인터랙티브 다이어그램 (HTML, Phase별, study-diagram 스킬로 작성)
 .claude/skills/     프로젝트 스킬 (study-notes: 학습 정리 문서 작성 / notion-sync: 학습 정리 → Notion 업로드 / study-diagram: 인터랙티브 다이어그램 HTML / learned-to-notion: 새로 알게 된 개념 → HTML → Notion)
 ```

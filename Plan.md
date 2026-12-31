@@ -11,7 +11,7 @@
 | 항목 | 상태 |
 |---|---|
 | 작업 브랜치 | `claude/project-thread-lolmrh` (`feature/phase1-servercore`의 최신 커밋에서 갈라짐) |
-| 현재 위치 | **Phase L Step L-3-3 진행 중** (2026-12-30 시작): lock-free 스택 ① CAS `Push`, ② `Pop`, ④ 순번 태그 완료. ③ ABA는 임시 코드로 재현하고 측정했으며 정식 테스트는 아직 없음. ⑤에서 `MemoryPool`을 부모 클래스와 종류별 구현으로 나눴고, 다음은 `LockFreeMemoryPool`. Mutex 풀 성능 측정(L-3-1, L-3-2)은 완료 |
+| 현재 위치 | **Phase L Step L-3-3 진행 중** (2026-12-30 시작): lock-free 스택 ① CAS `Push`, ② `Pop`, ④ 순번 태그 완료. ③ ABA는 임시 코드로 재현하고 측정했으며 정식 테스트는 아직 없음. ⑤에서 `MemoryPool`을 부모 클래스와 종류별 구현으로 나눴고, `LockFreeMemoryPool` (⑤-1 클래스와 등록, ⑤-2 헤더를 한 번만 만들기)까지 완료. ⑤-3 측정도 완료, 기본 풀은 `Malloc`으로 결정(2026-12-31). 스레드별 캐시는 나중으로 미룸(Phase 7). 다음은 ③ ABA 정식 테스트, 그다음 L-4. Mutex 풀 성능 측정(L-3-1, L-3-2)은 완료 |
 | 완료 | Phase L Step L-1 (CMake, 1:1 이식) / Step L-2 (Stomp 가드 페이지, 크기 기록) / Phase 0 / Phase 1-1 전체 / Phase 1-2 전체 (Lock, LockGuard, 매크로, DeadLockProfiler Push/Pop/CheckCycle, 사이클 테스트) / Phase 1-3 Step 1 (BaseAllocator, xnew/xdelete) / Step 2 (StompAllocator, `DefaultAllocator` Debug 전용) / Step 3-1 (MemoryHeader) / Step 3-2 (MemoryPool) / Step 4-1 (Memory, GMemory) / Step 4-2 (PoolAllocator, Release의 `DefaultAllocator` 교체) / Step 5 (MakeShared) / Step 6-1 (StlAllocator, `USize`) / Step 6-2 (MakeShared → `std::allocate_shared`) / Step 7 (Container.h 별칭) / Step 8-1 (ObjectPool, ObjectPoolBase) / Step 8-2 (ObjectPool::MakeShared) |
 | 마지막 작업 | 2026-12-29 — Server를 Ubuntu로 이식 시작: CMake 구성, MSVC/Windows 전용 코드 치환, 문서 갱신. Debug/Release 빌드와 정상 테스트 통과 확인. / 2026-11-18 (세션 끝) — Phase 1-3 마무리: README 전체 그림 갱신, Notion 업로드(Phase 1-3 Step 5~8-2 추가 + 다이어그램 2개), 커밋 `3e7181a`(Step 8-2 코드)·`60e54f9`(문서) push, `ObjectPool.cpp` `static_cast` 띄어쓰기 수정. / 2026-11-18 — 다이어그램: `Docs/Diagrams/Phase1-3_Memory.html`을 Step 8-2까지 확장(입구별 경로, Stomp 계산기, MemoryPool 조작, Vector 재할당, ObjectPool, 두 MakeShared는 "답 보기" 버튼 뒤), 새 파일 `Phase1-3_MemoryPool.html`(Memory ↔ MemoryPool 관계). 학습 정리에 링크 2줄. StlAllocator 설명 + Step 8-2 Q1·Q2, Step 6-2 Q1·Q2 해설 기록 (해설 요청). / 2026-11-18 — Step 8-2: `MakeShared`는 사용자가 쓰다가 막혀서 요청으로 Claude가 작성 (`Pop` → 3인자 `SharedPtr(pObj, Push, StlAllocator<Type>())`), `[MakeShared]` 블록 주석 추가. 테스트 `ObjectPoolMakeShared`는 요청으로 Claude가 작성. 이때 `StlAllocator` 클래스 본문의 `STATIC_ASSERT(alignof(Type))`가 불완전 타입(컨트롤 블록) 때문에 C2139를 내서 `allocate()` 안으로 옮김. Debug/Release 전체 OK. / 2026-11-17 — Step 8-1: `ObjectPoolBase`는 사용자가 작성, `ObjectPool<Type>` 템플릿·`[ObjectPool]` 블록 주석·테스트 2개(`ObjectPoolPopPush`, `ObjectPoolConcurrent`, 보조 클래스 `ObjectPoolTestBlock`)·프로젝트 등록·`ObjectPool.cpp`의 `pch.h` include는 사용자 요청으로 Claude가 작성. 확인 질문 2개 정리. / 2026-11-11 — 정수 타입 별칭 PascalCase로 변경(`int32` → `Int32`, `SharedPtr<T>` 추가, 커밋 `76e7baa`), Step 5 MakeShared 구현 + 테스트 2개 (`MakeSharedRefCount`, `MakeSharedPoolReuse`), 확인 질문 2개 정리. Notion 업로드 스킬(`notion-sync`) 추가, 학습 정리를 Notion에 Phase 1-3 Step 4-2까지 반영. Step 6-1 StlAllocator + `USize` 별칭 + 테스트 2개 (`StlAllocatorAllocFree`, `StlAllocatorContainers`), 확인 질문 2개 정리. Step 6-2 MakeShared를 `allocate_shared`로 변경 + 테스트 수정/추가 (`MakeSharedPoolReuse`, `MakeSharedWeakHoldsBlock`), 코드와 테스트는 사용자 요청으로 Claude가 작성. Step 7 `Container.h` + 테스트 2개 (`ContainerAliases`, `ContainerString`)는 사용자 요청으로 Claude가 작성, 확인 질문 2개 정리. 학습 정리에서 "🔧 강의와 다른 점" 섹션은 앞으로 쓰지 않기로 함 (기존 것은 유지) |
 | Notion | Phase 1-3 페이지에 `Phase1-3_Overview.html`(할당 전체 구조) 추가 (2026-12-30). `mmap 정리` 페이지 추가 (2026-12-29). Phase 1-3 전체(Step 8-2까지) + 다이어그램 2개 반영 (2026-11-18). Phase 1-3 페이지 "🗑️ 옛 다이어그램 (삭제 예정)" 섹션(제목 + embed 2개)은 사용자가 직접 삭제 |
@@ -171,15 +171,35 @@ Phase 9  포트폴리오 정리
       - ThreadSanitizer가 `Pop`의 `pNext_` 읽기와 다른 스레드의 `Push` 쓰기 경합을 찾음 → `SListNode::pNext_`를 `Atomic`으로 변경, 스택 시험 경고 0
       - ⚠️ ⑤에서 해결할 것: 풀에 넣으면 `AttachHeader`의 placement new가 `pNext_`를 다시 만드는 순간과 늦은 `Pop`의 읽기가 겹친다는 경고 1건이 남음 (데이터 손상은 없었음)
       - 확인 질문(미답변): 순번을 64비트 대신 16비트로 하면 어떤 일이 생길 수 있을까?
-    - [ ] ⑤ `MemoryPool`에 적용, Mutex 풀과 번갈아 측정
+    - [x] ⑤ `MemoryPool`에 적용, Mutex 풀과 번갈아 측정
       - 명세 전달 (2026-12-30): `lock_`/`pTop_` → `LockFreeStack stack_`, 헤더는 `aligned_alloc` 직후 한 번만 placement new로 만들고 `AttachHeader`는 `allocSize_`만 기록 (`Memory.cpp`의 큰 블록 경로도 포함). 복사본에서 테스트 OK, ThreadSanitizer 경고 0 확인
       - 설계 변경 (2026-12-30 사용자 제안): `MemoryPool`을 부모 클래스로 두고 종류별로 파일을 나눈다. `MemoryPool::Create(MemoryPoolType, blockSize)`로 고르고, 서버 전체 기본값은 `DEFAULT_MEMORY_POOL_TYPE`
         - [x] 부모 `MemoryPool`(검사, 개수, 할당/해제) + `MallocMemoryPool` + `MutexMemoryPool` (사용자 요청으로 Claude가 작성). Debug 24 / Release 27 OK, ThreadSanitizer 경고 0
           - 옛 Mutex 풀(`57f7426`)과 번갈아 2회 측정: 스레드 1개 62.5/62.4 → 68.8/69.7 ns. 약 7ns 증가 (가상 함수 + `pNext_`의 `Atomic` 변경이 함께 들어 있어 각각의 몫은 아직 모름)
           - 🔎 포트폴리오 소재: 보관도 락도 없는 `MallocMemoryPool`이 스레드 4개에서 10.7 (백만 회/초), 순수 `malloc`은 156~160. 스레드들이 함께 쓰는 것은 `useCount_` 하나뿐 → **공유 카운터가 풀 전체의 상한**이 된다는 추정. lock-free로 바꿔도 이 값을 넘기 어렵다. 측정 전에 카운터를 뺀 버전과 비교해 확인할 것
-        - [ ] `LockFreeMemoryPool` (`AttachHeader` 수정 포함): 사용자가 직접 작성 중 (2026-12-30 명세 전달)
+          - 같은 실험에 추가 (2026-12-30): `useCount_`와 `reserveCount_`는 바로 옆에 붙어 있어 같은 캐시 라인에 있을 수 있다. ① 지금 그대로 ② 두 값을 `alignas(64)`로 떼어 놓기 ③ 카운터 없음을 Release, 스레드 1/2/4/8개에서 번갈아 재서 false sharing의 몫과 공유 카운터 자체의 몫을 나눈다. 고치기 전 수치를 먼저 잰다
+        - [ ] `LockFreeMemoryPool`: 사용자가 직접 작성 중 (2026-12-31)
+          - [x] ⑤-1 클래스와 등록 (`MemoryPoolType`, `Create`, `CMakeLists.txt`). Debug 24 / Release 27 OK, AddressSanitizer 누수 0
+            - 트러블슈팅: 소멸자가 스택에서 꺼내기만 하고 `FreeBlock`을 부르지 않음 → 80바이트 블록 3개에서 240바이트 누수. 꺼낸 블록을 해제하도록 고쳐 0
+          - [x] ⑤-2 헤더를 한 번만 만들기 (사용자 요청으로 Claude가 작성): `AllocateBlock`과 `Memory::Allocate`의 큰 블록 경로에서 placement new, `AttachHeader`는 `allocSize_`만 기록. `MemoryPoolConcurrent`에 `LockFree` 추가. Debug 25 / Release 28 OK, ThreadSanitizer 경고 0
+            - 고치기 전 확인 (복사본, 스레드 4개): 테스트는 OK인데 ThreadSanitizer가 data race 1건 보고. 고친 복사본은 경고 0
         - [ ] 직접 만든 `Lock`을 쓰는 풀 (제안, 사용자 확인 전)
-        - [ ] 종류를 번갈아 측정
+        - [x] ⑤-3 종류를 번갈아 측정 (2026-12-31, 요청으로 Claude가 측정). 벤치마크 3회의 중앙값, 처리량(백만 회/초), 스레드 1 / 2 / 4 / 8개
+          - `malloc`: 91.0 / 157.4 / 285.1 / 263.8
+          - `MallocMemoryPool`: 37.4 / 16.0 / 14.4 / 18.3
+          - `MutexMemoryPool`: 16.1 / 3.8 / 3.5 / 2.6
+          - `LockFreeMemoryPool`: 16.4 / 6.0 / 4.1 / 2.9 → 8개에서 Mutex 풀의 약 1.1배, `malloc`의 약 1/90
+          - 사용자 예상 (측정 전): 8개에서 가장 빠른 것은 `LockFree`, 가장 느린 것은 `malloc` → 실제는 `malloc`이 가장 빠르고 `Mutex` 풀이 가장 느림
+          - 카운터 실험, 스레드 8개 (① 그대로 / ② `alignas(64)`로 분리 / ③ 카운터 없음): `Malloc` 풀 18.3 / 19.9 / **165.1**, `Mutex` 풀 2.6 / 2.9 / 3.2, `LockFree` 풀 2.9 / 3.5 / 3.6
+            - `Malloc` 풀의 상한은 공유 카운터가 맞다. 떼어 놓는 것(false sharing 제거)은 거의 효과가 없고, 없애야 9배가 된다
+            - `Mutex`, `LockFree` 풀은 카운터를 없애도 느리다 → 모든 스레드가 고치는 **맨 위(`head_`, `pTop_`) 자체**가 상한
+          - CPU 사용, 스레드 8개 1초: `Mutex` 풀 약 6.4코어 (그중 커널 4.3~4.5), 자발적 문맥 교환 약 47만~50만 번 / `LockFree` 풀 약 7.5코어 (커널 0), 9~33번
+          - `malloc`이 빠른 이유 확인: 스레드별 캐시(tcache)를 끄면 227~254 → 98
+          - 코어 하나에 묶은 비교 (2026-12-31, `taskset -c 2`, 스레드 8개, 3회 중앙값): `malloc` 92.1 / `Malloc` 풀 37.3 / `LockFree` 풀 19.2 / `Mutex` 풀 17.6. 카운터를 없애면 풀은 63.0 / 28.6 / 23.8
+            - 모든 코어를 쓸 때보다 풀이 2~7배 빠르고, 스레드를 늘려도 느려지지 않는다 → 공유 변수를 코어끼리 빼앗는 비용이 사라짐. 남는 차이에는 원자적 연산 자체의 비용(`Malloc` 풀에서 카운터 연산 하나에 약 5ns)이 들어 있다
+          - [x] `useCount_`, `reserveCount_`는 Debug에서만 센다 (2026-12-31 사용자 결정, 요청으로 Claude가 수정). Release에는 `GetUseCount`, `GetReserveCount`가 없다. Debug의 `ObjectPool`, `xnew`는 Stomp를 써서 풀을 거치지 않으므로, 객체가 풀로 돌아갔는지는 Release 테스트의 같은 주소 재사용으로 확인한다. `ObjectPool::GetUseCount`는 셀 수 있는 구성이 없어져 삭제
+          - 다음 후보: 스레드마다 블록을 몇 개씩 갖고 있는 캐시(TLS)를 풀 앞에 두기 → 나중으로 미룸 (2026-12-31 사용자 결정, Phase 7에 항목 추가)
+          - [x] 기본 풀을 `Mutex` → `Malloc`으로 변경 (2026-12-31). Debug 25 / Release 28 OK, ThreadSanitizer 경고 0, AddressSanitizer 오류 0. 이중 해제(`CrashMemoryDoubleRelease`)는 여전히 크래시로 끝나지만, 해제한 메모리를 읽어 판단하므로 `ASSERT_CRASH` 대신 glibc의 `double free detected`가 먼저 잡기도 한다
       - 비교 기준은 커밋 `57f7426`의 Mutex 풀 (이후 `pNext_`가 `Atomic`으로 바뀌어 지금 코드로 재면 조건이 달라진다)
       - 확인 질문(미답변): `Push`에서 바로 `free`한다면 `LockFreeStack::Pop`의 어느 줄이 위험해질까?
   - 목적: "풀을 만들었다"가 아니라 "일반 할당과 비교해 보고 선택했다"를 숫자로 보인다. 풀이 더 느린 구간이 나와도 그대로 기록한다
@@ -422,6 +442,7 @@ ClientA            GameServer(Room)            ClientB(기존 유저)
 - [ ] DummyClient: 봇 수 / 이동 주기 / 실행 시간을 인자로 받기
 - [ ] 측정: 접속자 수별 CPU, 메모리, 초당 패킷 처리량, Room Job 처리 지연
 - [ ] 병목 분석 (`perf`, FlameGraph, `strace -c`)
+- [ ] 할당이 병목으로 나오면 **스레드별 캐시**를 `MemoryPool` 앞에 두기 (Phase L Step L-3에서 미룸). 순서: 스레드별 목록 → `Mutex` 풀과 여러 개씩 주고받기 → 스레드 종료 때 반납 → 측정 → 필요하면 `LockFree`로 교체
 - [ ] 개선 예: Room Update에서 이동 패킷을 틱 단위로 **모아서(Batching)** 브로드캐스트
 - [ ] 결과를 표/그래프로 기록 (README에 활용)
 
@@ -451,12 +472,14 @@ ClientA            GameServer(Room)            ClientB(기존 유저)
 - [ ] 2~3인 동시 접속 데모 영상
 - [ ] 트러블슈팅 기록 (데드락, 크래시, 동기화 이슈를 어떻게 찾고 고쳤는지)
 
+> 포트폴리오의 초점 (2026-12-31 사용자 요청): **검증하고 비교해서 기준에 맞는 선택을 하는 사람**, **시스템의 안정성을 중요하게 여기는 개발자**. 소재마다 비교 수치, 선택 기준, 트러블슈팅과 재검증 결과를 함께 남긴다.
+
 ### 포트폴리오 실험 목록 (소재가 나올 때마다 추가)
 
 | 실험 | 답하려는 질문 | 하는 때 | 상태 |
 |---|---|---|---|
 | `StompAllocator` 가드 페이지 전후 | OS를 옮기면 메모리 검사 도구가 그대로 동작하는가? | Phase L Step L-2 | ✅ 측정 완료: 오버플로 검출 1/100 → 100/100, 누수 1000페이지 → 0. 고치기 전에도 기존 테스트는 전부 통과했다 |
-| 일반 할당 vs `MemoryPool` | 직접 만든 풀은 언제 유리하고 언제 불리한가? | Phase L Step L-3 | 🔧 진행 중. Mutex 버전 측정 완료 (스레드 1개에서 `malloc`의 약 1/5, 8개에서 약 1/80). lock-free 버전 남음 |
+| 일반 할당 vs `MemoryPool` | 직접 만든 풀은 언제 유리하고 언제 불리한가? | Phase L Step L-3 | 🔧 1차 완료 (2026-12-31): 기본 풀 처리량이 스레드 8개에서 2.6 → 172.4 (`malloc`은 275.0). 자료: `Docs/Portfolio/MemoryPool.md`. 크기·사용 방식별 비교와 스레드별 캐시는 남음 |
 
 ---
 

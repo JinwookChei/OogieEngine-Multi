@@ -34,6 +34,7 @@ DummyClient (exe)                                   ├─ CoreMacro.h    (CRASH
                                                     └─ Container.h    (Vector, List, Map, HashMap, String ... = StlAllocator 별칭 → StlAllocator.h)
         ObjectPool.h  : 필요한 곳에서 직접 include (타입 전용 풀)
         MemoryPool.h  : ServerCore 내부 전용
+        MemoryHeader.h: ServerCore 내부 전용 (MemoryPool.h가 include)
 
 main()
  └─ CoreGlobal coreGlobal;   ← 전역 매니저 생성 (소멸은 main 종료 시 역순)
