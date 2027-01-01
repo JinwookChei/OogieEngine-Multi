@@ -45,6 +45,15 @@ int main(int argc, char* argv[])
 	SocketCreateClose();
 	SocketOptions();
 	SocketBindListen();
+	NetAddressConvert();
+	SocketAccept();
+	EpollRegister();
+	EpollDispatch();
+	EpollStop();
+	EpollOneShot();
+	ListenerAccept();
+	ListenerFdLimit();
+	SessionRecv();
 
 	// 벤치마크는 10초쯤 걸리므로 "./GameServer bench"로 실행했을 때만 잰다 (Release에서만 측정)
 	if (argc > 1 && std::string(argv[1]) == "bench")

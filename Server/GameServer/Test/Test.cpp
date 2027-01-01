@@ -1,5 +1,7 @@
 ﻿#include "pch.h"
 #include <thread>
+#include <chrono>
+#include <algorithm>      // count
 #include <vector>
 #include <map>
 #include <fstream>
@@ -13,6 +15,9 @@
 #include <netinet/in.h>   // IPPROTO_TCP, sockaddr_in
 #include <netinet/tcp.h>  // TCP_NODELAY
 #include <poll.h>         // poll
+#include <sys/epoll.h>    // EPOLLIN
+#include <cstdio>         // sscanf
+#include <sys/time.h>     // setitimer
 #include "ThreadManager.h"
 #include "Lock.h"
 #include "Memory.h"
@@ -21,6 +26,10 @@
 #include "MutexMemoryPool.h"
 #include "ObjectPool.h"
 #include "SocketUtils.h"
+#include "NetAddress.h"
+#include "EpollCore.h"
+#include "Listener.h"
+#include "Session.h"
 #include "Test.h"
 
 
@@ -1664,4 +1673,884 @@ void SocketBindListen()
 	}
 
 	std::cout << "[SocketBindListen] OK" << std::endl;
+}
+
+/*
+	[Network 테스트] NetAddress
+*/
+void NetAddressConvert()
+{
+	// 1) 글자 → NetAddress → 글자: 값이 그대로여야 한다
+	NetAddress address;
+	const bool parsed = NetAddress::Parse("192.168.0.15", 7777, address)
+		&& address.GetIpString() == "192.168.0.15" && address.GetPort() == 7777;
+
+	// 2) sockaddr_in에는 네트워크 순서(큰 자리부터)로 들어간다. 7777 = 0x1E61
+	const sockaddr_in kernelAddress = address.ToSockAddr();
+	const BYTE* pPort = reinterpret_cast<const BYTE*>(&kernelAddress.sin_port);
+	const BYTE* pIp = reinterpret_cast<const BYTE*>(&kernelAddress.sin_addr);
+	const bool networkOrder = kernelAddress.sin_family == AF_INET
+		&& pPort[0] == 0x1E && pPort[1] == 0x61
+		&& pIp[0] == 192 && pIp[1] == 168 && pIp[2] == 0 && pIp[3] == 15;
+
+	// 3) sockaddr_in → NetAddress: 처음 값으로 돌아온다
+	const NetAddress restored(kernelAddress);
+	const bool roundTrip = restored.GetIpString() == "192.168.0.15" && restored.GetPort() == 7777;
+
+	// 4) 잘못된 글자는 거르고, 원래 값을 바꾸지 않는다
+	bool rejected = true;
+	for (const char* pWrong : { "", "abc", "256.0.0.1", "1.2.3", "1.2.3.4.5", " 127.0.0.1" })
+	{
+		if (NetAddress::Parse(pWrong, 1, address))
+			rejected = false;
+	}
+	const bool unchanged = address.GetIpString() == "192.168.0.15" && address.GetPort() == 7777;
+
+	// 5) 가장 긴 주소와 기본값
+	NetAddress longest;
+	const bool edge = longest.GetIpString() == "0.0.0.0" && longest.GetPort() == 0
+		&& NetAddress::Parse("255.255.255.255", 65535, longest)
+		&& longest.GetIpString() == "255.255.255.255" && longest.GetPort() == 65535;
+
+	if (parsed == false || networkOrder == false || roundTrip == false || rejected == false || unchanged == false || edge == false)
+	{
+		std::cout << "[NetAddressConvert] FAIL : parsed " << parsed << ", networkOrder " << networkOrder << ", roundTrip " << roundTrip
+			<< ", rejected " << rejected << ", unchanged " << unchanged << ", edge " << edge << std::endl;
+		return;
+	}
+
+	std::cout << "[NetAddressConvert] OK" << std::endl;
+}
+
+/*
+	[Network 테스트] EpollCore
+*/
+class EpollTestObject : public EpollObject
+{
+public:
+	EpollTestObject(Int32 fd) : fd_(fd) {}
+	virtual Int32 GetFd() const override { return fd_; }
+	virtual void Dispatch(UInt32) override {}
+
+private:
+	Int32 fd_;
+};
+
+// 커널이 보여 주는 epoll의 목록(/proc/self/fdinfo)에서 이 소켓을 찾는다. 소식 종류와 맡긴 주소까지 같아야 true
+static bool IsInEpollList(Int32 epollFd, const EpollObject& object, UInt32 events)
+{
+	std::ifstream file("/proc/self/fdinfo/" + std::to_string(epollFd));
+	std::string line;
+	while (std::getline(file, line))
+	{
+		int fd = 0;
+		unsigned int savedEvents = 0;
+		unsigned long long data = 0;
+		if (std::sscanf(line.c_str(), "tfd: %d events: %x data: %llx", &fd, &savedEvents, &data) != 3)
+			continue;
+		if (fd == object.GetFd())
+			return (savedEvents & events) == events && data == reinterpret_cast<UIntPtr>(&object);
+	}
+	return false;
+}
+
+void EpollRegister()
+{
+	Int32 socket = SocketUtils::CreateSocket();
+	EpollTestObject object(socket);
+
+	// 커널은 비어 있는 가장 작은 번호를 준다. 방금 닫은 번호를 다음에 만드는 epoll이 받는다
+	Int32 probe = SocketUtils::CreateSocket();
+	const Int32 epollFd = probe;
+	SocketUtils::Close(probe);
+
+	bool registered = false;
+	bool duplicateFails = false;
+	bool unregistered = false;
+	bool registerAgain = false;
+	bool closedFails = false;
+	{
+		EpollCore core;
+
+		// 1) 등록하면 커널의 목록에 소켓, 소식 종류, 객체 주소가 들어간다
+		registered = core.Register(&object, EPOLLIN) && IsInEpollList(epollFd, object, EPOLLIN);
+
+		// 2) 같은 소켓은 두 번 등록할 수 없고, 처음 등록은 그대로 남는다
+		duplicateFails = core.Register(&object, EPOLLIN) == false && IsInEpollList(epollFd, object, EPOLLIN);
+
+		// 3) 빼면 목록에서 사라진다. 이미 뺀 소켓은 다시 뺄 수 없다
+		unregistered = core.Unregister(&object) && IsInEpollList(epollFd, object, EPOLLIN) == false
+			&& core.Unregister(&object) == false;
+
+		// 4) 뺀 뒤에는 다시 등록할 수 있다
+		registerAgain = core.Register(&object, EPOLLIN) && core.Unregister(&object);
+
+		// 5) 닫힌 소켓 번호는 등록할 수 없다
+		EpollTestObject closedObject(SocketUtils::INVALID_SOCKET_FD);
+		closedFails = core.Register(&closedObject, EPOLLIN) == false;
+	}
+
+	// 6) EpollCore가 사라지면 epoll도 닫힌다
+	const bool closed = ::fcntl(epollFd, F_GETFD) == -1;
+	SocketUtils::Close(socket);
+
+	if (registered == false || duplicateFails == false || unregistered == false || registerAgain == false || closedFails == false || closed == false)
+	{
+		std::cout << "[EpollRegister] FAIL : registered " << registered << ", duplicateFails " << duplicateFails << ", unregistered " << unregistered
+			<< ", registerAgain " << registerAgain << ", closedFails " << closedFails << ", closed " << closed << std::endl;
+		return;
+	}
+
+	std::cout << "[EpollRegister] OK" << std::endl;
+}
+
+// 불린 횟수와 받은 소식을 기억하고, 온 데이터를 읽는 객체
+class EpollReadObject : public EpollObject
+{
+public:
+	EpollReadObject(Int32 fd) : fd_(fd) {}
+	virtual Int32 GetFd() const override { return fd_; }
+	virtual void Dispatch(UInt32 events) override
+	{
+		++callCount_;
+		lastEvents_ = events;
+		char buffer[16];
+		if (::recv(fd_, buffer, sizeof(buffer), MSG_DONTWAIT) > 0)
+			++readCount_;
+	}
+
+	Int32 callCount_ = 0;
+	Int32 readCount_ = 0;
+	UInt32 lastEvents_ = 0;
+
+private:
+	Int32 fd_;
+};
+
+static volatile std::sig_atomic_t SAlarmCount = 0;
+static void OnAlarm(int) { SAlarmCount = SAlarmCount + 1; }
+
+void EpollDispatch()
+{
+	// 서로 연결된 소켓 두 쌍. [0]은 epoll이 지켜보고, [1]로 데이터를 보낸다
+	int pairA[2];
+	int pairB[2];
+	::socketpair(AF_UNIX, SOCK_STREAM, 0, pairA);
+	::socketpair(AF_UNIX, SOCK_STREAM, 0, pairB);
+	EpollReadObject objectA(pairA[0]);
+	EpollReadObject objectB(pairB[0]);
+
+	// 다음에 만드는 epoll이 받을 번호 (EpollRegister와 같은 방법)
+	Int32 probe = SocketUtils::CreateSocket();
+	const Int32 epollFd = probe;
+	SocketUtils::Close(probe);
+
+	bool timeoutOk = false;
+	bool onlyReady = false;
+	bool eventsOk = false;
+	bool bothReady = false;
+	bool signalOk = false;
+	bool errorFails = false;
+	{
+		EpollCore core;
+		core.Register(&objectA, EPOLLIN);
+		core.Register(&objectB, EPOLLIN);
+
+		// 1) 소식이 없으면 아무도 부르지 않는다. 시간 초과는 오류가 아니다
+		timeoutOk = core.Dispatch(10) && objectA.callCount_ == 0 && objectB.callCount_ == 0;
+
+		// 2) 데이터가 온 객체만 부르고, 소식의 종류를 넘긴다
+		::send(pairA[1], "a", 1, 0);
+		onlyReady = core.Dispatch(1000) && objectA.callCount_ == 1 && objectA.readCount_ == 1 && objectB.callCount_ == 0;
+		eventsOk = objectA.lastEvents_ == EPOLLIN;
+
+		// 3) 둘 다 데이터가 오면 한 번에 둘 다 부른다
+		::send(pairA[1], "a", 1, 0);
+		::send(pairB[1], "b", 1, 0);
+		bothReady = core.Dispatch(1000) && objectA.readCount_ == 2 && objectB.readCount_ == 1;
+
+		// 4) 기다리는 중에 시그널이 와도 오류로 보지 않는다 (50ms 뒤에 SIGALRM)
+		struct sigaction action = {};
+		struct sigaction oldAction = {};
+		action.sa_handler = OnAlarm;
+		::sigaction(SIGALRM, &action, &oldAction);
+		itimerval timer = {};
+		timer.it_value.tv_usec = 50 * 1000;
+		SAlarmCount = 0;
+		::setitimer(ITIMER_REAL, &timer, nullptr);
+		signalOk = core.Dispatch(1000) && SAlarmCount == 1;
+		::sigaction(SIGALRM, &oldAction, nullptr);
+
+		// 5) epoll이 닫혀 있으면 진짜 오류이므로 false
+		::close(epollFd);
+		errorFails = core.Dispatch(0) == false;
+	}
+
+	for (int fd : { pairA[0], pairA[1], pairB[0], pairB[1] })
+		::close(fd);
+
+	if (timeoutOk == false || onlyReady == false || eventsOk == false || bothReady == false || signalOk == false || errorFails == false)
+	{
+		std::cout << "[EpollDispatch] FAIL : timeoutOk " << timeoutOk << ", onlyReady " << onlyReady << ", eventsOk " << eventsOk
+			<< ", bothReady " << bothReady << ", signalOk " << signalOk << ", errorFails " << errorFails << std::endl;
+		return;
+	}
+
+	std::cout << "[EpollDispatch] OK" << std::endl;
+}
+
+// 이 프로세스가 열어 둔 fd의 개수 (0~255번만 센다)
+static Int32 CountOpenFds()
+{
+	Int32 count = 0;
+	for (int fd = 0; fd < 256; ++fd)
+	{
+		if (::fcntl(fd, F_GETFD) != -1)
+			++count;
+	}
+	return count;
+}
+
+void EpollStop()
+{
+	constexpr Int32 WORKER_COUNT = 4;
+	const Int32 fdCountBefore = CountOpenFds();
+
+	bool sleeping = false;
+	bool allStopped = false;
+	bool stillStopped = false;
+	{
+		EpollCore core;
+		Atomic<Int32> wakeCount = 0;
+		Atomic<Int32> finishedCount = 0;
+
+		// 소식이 없으면 5초 동안 잔다. 깨우기에 실패해도 테스트가 영원히 멈추지 않게 -1 대신 쓴다
+		for (Int32 i = 0; i < WORKER_COUNT; ++i)
+		{
+			GThreadManager->Launch([&]()
+				{
+					while (core.IsStopped() == false)
+					{
+						core.Dispatch(5000);
+						++wakeCount;
+					}
+					++finishedCount;
+				});
+		}
+
+		// 1) Stop을 부르기 전에는 아무도 깨어나지 않는다
+		std::this_thread::sleep_for(std::chrono::milliseconds(100));
+		sleeping = core.IsStopped() == false && wakeCount == 0 && finishedCount == 0;
+
+		// 2) Stop 한 번으로 모두 끝난다 (5초를 채우지 않고, 1초 안에)
+		core.Stop();
+		for (Int32 i = 0; i < 100 && finishedCount != WORKER_COUNT; ++i)
+			std::this_thread::sleep_for(std::chrono::milliseconds(10));
+		allStopped = core.IsStopped() && finishedCount == WORKER_COUNT;
+		GThreadManager->Join();
+
+		// 3) 종료한 뒤에 늦게 온 스레드도 잠들지 않는다
+		const auto start = std::chrono::steady_clock::now();
+		const bool dispatched = core.Dispatch(1000);
+		stillStopped = dispatched && std::chrono::steady_clock::now() - start < std::chrono::milliseconds(500);
+	}
+
+	// 4) EpollCore가 사라지면 연 fd를 모두 닫는다
+	const bool closed = CountOpenFds() == fdCountBefore;
+
+	if (sleeping == false || allStopped == false || stillStopped == false || closed == false)
+	{
+		std::cout << "[EpollStop] FAIL : sleeping " << sleeping << ", allStopped " << allStopped
+			<< ", stillStopped " << stillStopped << ", closed " << closed << std::endl;
+		return;
+	}
+
+	std::cout << "[EpollStop] OK" << std::endl;
+}
+
+// 데이터를 1바이트씩 천천히 처리하고, 끝나면 알림을 다시 켜는 객체. 동시에 처리한 스레드 수를 센다
+class EpollOneShotObject : public EpollObject
+{
+public:
+	EpollOneShotObject(EpollCore* pCore, Int32 fd) : pCore_(pCore), fd_(fd) {}
+	virtual Int32 GetFd() const override { return fd_; }
+	virtual void Dispatch(UInt32) override
+	{
+		if (++workingCount_ > 1)
+			overlapped_ = true;
+
+		char data = 0;
+		if (::recv(fd_, &data, 1, MSG_DONTWAIT) == 1)
+			++readCount_;
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+
+		--workingCount_;
+		pCore_->Modify(this, EPOLLIN | EPOLLONESHOT);
+	}
+
+	Atomic<Int32> workingCount_ = 0;
+	Atomic<Int32> readCount_ = 0;
+	Atomic<bool> overlapped_ = false;
+
+private:
+	EpollCore* pCore_;
+	Int32 fd_;
+};
+
+void EpollOneShot()
+{
+	int pair[2];
+	::socketpair(AF_UNIX, SOCK_STREAM, 0, pair);
+
+	bool firstNews = false;
+	bool silent = false;
+	bool modifyWakes = false;
+	bool failSafe = false;
+	bool oneByOne = false;
+
+	// 1) 스레드 하나로 순서대로 확인한다
+	{
+		EpollCore core;
+		EpollReadObject object(pair[0]);
+		failSafe = core.Modify(&object, EPOLLIN) == false;    // 등록하기 전에는 실패
+		core.Register(&object, EPOLLIN | EPOLLONESHOT);
+
+		// 첫 소식은 온다
+		::send(pair[1], "a", 1, 0);
+		firstNews = core.Dispatch(1000) && object.callCount_ == 1;
+
+		// 알림이 꺼져서 다음 데이터가 와도 조용하다. 목록에는 남아 있어 다시 등록할 수 없다
+		::send(pair[1], "b", 1, 0);
+		silent = core.Dispatch(50) && object.callCount_ == 1;
+		failSafe = failSafe && core.Register(&object, EPOLLIN | EPOLLONESHOT) == false;
+
+		// 다시 켜면 기다리던 데이터의 소식이 온다
+		modifyWakes = core.Modify(&object, EPOLLIN | EPOLLONESHOT) && core.Dispatch(1000)
+			&& object.callCount_ == 2 && object.readCount_ == 2 && object.lastEvents_ == EPOLLIN;
+	}
+
+	// 2) 워커 4개가 한 소켓의 데이터 100개를 처리한다. 겹치지 않고, 빠뜨리지도 않는다
+	{
+		constexpr Int32 WORKER_COUNT = 4;
+		constexpr Int32 DATA_COUNT = 100;
+		EpollCore core;
+		EpollOneShotObject object(&core, pair[0]);
+		core.Register(&object, EPOLLIN | EPOLLONESHOT);
+
+		for (Int32 i = 0; i < WORKER_COUNT; ++i)
+		{
+			GThreadManager->Launch([&]()
+				{
+					while (core.IsStopped() == false)
+						core.Dispatch(5000);
+				});
+		}
+
+		for (Int32 i = 0; i < DATA_COUNT; ++i)
+			::send(pair[1], "c", 1, 0);
+		for (Int32 i = 0; i < 300 && object.readCount_ != DATA_COUNT; ++i)
+			std::this_thread::sleep_for(std::chrono::milliseconds(10));
+
+		core.Stop();
+		GThreadManager->Join();
+		oneByOne = object.overlapped_ == false && object.readCount_ == DATA_COUNT;
+	}
+
+	::close(pair[0]);
+	::close(pair[1]);
+
+	if (firstNews == false || silent == false || modifyWakes == false || failSafe == false || oneByOne == false)
+	{
+		std::cout << "[EpollOneShot] FAIL : firstNews " << firstNews << ", silent " << silent << ", modifyWakes " << modifyWakes
+			<< ", failSafe " << failSafe << ", oneByOne " << oneByOne << std::endl;
+		return;
+	}
+
+	std::cout << "[EpollOneShot] OK" << std::endl;
+}
+
+/*
+	[Network 테스트] Accept
+*/
+void SocketAccept()
+{
+	// 빈 포트로 서버를 열고, 커널이 골라 준 포트를 알아낸다
+	Int32 server = SocketUtils::CreateSocket();
+	SocketUtils::BindAnyAddress(server, 0);
+	SocketUtils::Listen(server);
+	sockaddr_in kernelAddress = {};
+	socklen_t addressSize = sizeof(kernelAddress);
+	::getsockname(server, reinterpret_cast<sockaddr*>(&kernelAddress), &addressSize);
+	NetAddress serverAddress;
+	NetAddress::Parse("127.0.0.1", NetAddress(kernelAddress).GetPort(), serverAddress);
+
+	// 1) 줄에 아무도 없으면 기다리지 않고 EAGAIN으로 돌아온다. 주소는 바뀌지 않는다
+	NetAddress address;
+	NetAddress::Parse("1.2.3.4", 5, address);
+	errno = 0;
+	const bool empty = SocketUtils::Accept(server, address) == SocketUtils::INVALID_SOCKET_FD
+		&& errno == EAGAIN && address.GetIpString() == "1.2.3.4" && address.GetPort() == 5;
+
+	// 2) 두 명이 접속하면, 부를 때마다 온 순서대로 한 명씩 나온다
+	constexpr Int32 CLIENT_COUNT = 2;
+	Int32 clients[CLIENT_COUNT];
+	Int32 accepted[CLIENT_COUNT];
+	bool addressOk = true;
+	bool optionOk = true;
+	bool connected = true;
+	const sockaddr_in target = serverAddress.ToSockAddr();
+	for (Int32 i = 0; i < CLIENT_COUNT; ++i)
+	{
+		clients[i] = SocketUtils::CreateSocket();
+		::connect(clients[i], reinterpret_cast<const sockaddr*>(&target), sizeof(target));
+		pollfd waiting = { clients[i], POLLOUT, 0 };    // 연결이 끝날 때까지 최대 1초 기다린다
+		::poll(&waiting, 1, 1000);
+	}
+	for (Int32 i = 0; i < CLIENT_COUNT; ++i)
+	{
+		pollfd waiting = { server, POLLIN, 0 };
+		::poll(&waiting, 1, 1000);
+		accepted[i] = SocketUtils::Accept(server, address);
+
+		// 받은 주소는 클라이언트 자신이 쓰는 주소와 같아야 한다
+		addressSize = sizeof(kernelAddress);
+		::getsockname(clients[i], reinterpret_cast<sockaddr*>(&kernelAddress), &addressSize);
+		if (address.GetIpString() != "127.0.0.1" || address.GetPort() != NetAddress(kernelAddress).GetPort())
+			addressOk = false;
+
+		if ((::fcntl(accepted[i], F_GETFL) & O_NONBLOCK) == 0 || (::fcntl(accepted[i], F_GETFD) & FD_CLOEXEC) == 0)
+			optionOk = false;
+
+		// 새 소켓으로 그 유저의 데이터가 들어온다
+		const char sent = static_cast<char>('A' + i);
+		char received = 0;
+		::send(clients[i], &sent, 1, 0);
+		pollfd reading = { accepted[i], POLLIN, 0 };
+		::poll(&reading, 1, 1000);
+		if (::recv(accepted[i], &received, 1, MSG_DONTWAIT) != 1 || received != sent)
+			connected = false;
+	}
+
+	// 3) 모두 받으면 다시 EAGAIN이다
+	errno = 0;
+	const bool drained = SocketUtils::Accept(server, address) == SocketUtils::INVALID_SOCKET_FD && errno == EAGAIN;
+
+	for (Int32 i = 0; i < CLIENT_COUNT; ++i)
+	{
+		SocketUtils::Close(accepted[i]);
+		SocketUtils::Close(clients[i]);
+	}
+	SocketUtils::Close(server);
+
+	// 4) 닫힌 소켓에서는 EAGAIN이 아닌 진짜 오류다
+	errno = 0;
+	const bool failSafe = SocketUtils::Accept(server, address) == SocketUtils::INVALID_SOCKET_FD && errno == EBADF;
+
+	if (empty == false || addressOk == false || optionOk == false || connected == false || drained == false || failSafe == false)
+	{
+		std::cout << "[SocketAccept] FAIL : empty " << empty << ", addressOk " << addressOk << ", optionOk " << optionOk
+			<< ", connected " << connected << ", drained " << drained << ", failSafe " << failSafe << std::endl;
+		return;
+	}
+
+	std::cout << "[SocketAccept] OK" << std::endl;
+}
+
+/*
+	[Network 테스트] Listener
+*/
+void ListenerAccept()
+{
+	constexpr Int32 WORKER_COUNT = 4;
+	constexpr Int32 ROUND_COUNT = 2;          // 한꺼번에 접속하기를 두 번 한다. 두 번째는 알림을 다시 켜야 들어온다
+	constexpr Int32 CLIENTS_PER_ROUND = 25;
+	constexpr Int32 CLIENT_COUNT = ROUND_COUNT * CLIENTS_PER_ROUND;
+	const Int32 fdCountBefore = CountOpenFds();
+
+	bool started = false;
+	bool failSafe = false;
+	bool allAccepted = false;
+	bool addressOk = true;
+	bool oneByOne = false;
+	bool closed = false;
+	bool restarted = false;
+	{
+		EpollCore core;
+		Listener listener;
+		std::vector<Int32> accepted(CLIENT_COUNT * 2, -1);
+		std::vector<UInt16> acceptedPorts(CLIENT_COUNT * 2, 0);
+		Atomic<Int32> acceptCount = 0;
+		Atomic<Int32> workingCount = 0;
+		Atomic<bool> overlapped = false;
+
+		auto onAccept = [&](Int32 clientSocket, const NetAddress& address)
+			{
+				if (++workingCount > 1)
+					overlapped = true;
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+				--workingCount;
+
+				const Int32 index = acceptCount.load();
+				accepted[index] = clientSocket;
+				acceptedPorts[index] = address.GetPort();
+				++acceptCount;
+			};
+
+		// 1) 빈 포트로 열고, 커널이 골라 준 포트를 알아낸다
+		started = listener.Start(&core, 0, onAccept);
+		sockaddr_in kernelAddress = {};
+		socklen_t addressSize = sizeof(kernelAddress);
+		::getsockname(listener.GetFd(), reinterpret_cast<sockaddr*>(&kernelAddress), &addressSize);
+		const UInt16 port = NetAddress(kernelAddress).GetPort();
+		NetAddress serverAddress;
+		NetAddress::Parse("127.0.0.1", port, serverAddress);
+		const sockaddr_in target = serverAddress.ToSockAddr();
+
+		// 2) 두 번 열거나, 이미 쓰는 포트로 열면 실패한다. 실패해도 소켓이 남지 않는다
+		const Int32 fdCountOpen = CountOpenFds();
+		Listener other;
+		failSafe = listener.Start(&core, 0, onAccept) == false && other.Start(&core, port, onAccept) == false
+			&& other.GetFd() == SocketUtils::INVALID_SOCKET_FD && CountOpenFds() == fdCountOpen;
+
+		// 3) 워커 4개가 기다리는 동안 한꺼번에 접속한다
+		for (Int32 i = 0; i < WORKER_COUNT; ++i)
+		{
+			GThreadManager->Launch([&]()
+				{
+					while (core.IsStopped() == false)
+						core.Dispatch(5000);
+				});
+		}
+
+		std::vector<Int32> clients;
+		for (Int32 round = 1; round <= ROUND_COUNT; ++round)
+		{
+			for (Int32 i = 0; i < CLIENTS_PER_ROUND; ++i)
+			{
+				const Int32 client = SocketUtils::CreateSocket();
+				::connect(client, reinterpret_cast<const sockaddr*>(&target), sizeof(target));
+				clients.push_back(client);
+			}
+			for (Int32 i = 0; i < 300 && acceptCount < round * CLIENTS_PER_ROUND; ++i)
+				std::this_thread::sleep_for(std::chrono::milliseconds(10));
+		}
+
+		core.Stop();
+		GThreadManager->Join();
+		allAccepted = acceptCount == CLIENT_COUNT;
+		oneByOne = overlapped == false;
+
+		// 모든 클라이언트의 포트가 받은 목록에 정확히 한 번씩 있다
+		for (Int32 client : clients)
+		{
+			addressSize = sizeof(kernelAddress);
+			::getsockname(client, reinterpret_cast<sockaddr*>(&kernelAddress), &addressSize);
+			if (std::count(acceptedPorts.begin(), acceptedPorts.end(), NetAddress(kernelAddress).GetPort()) != 1)
+				addressOk = false;
+		}
+
+		for (Int32& client : clients)
+			SocketUtils::Close(client);
+		for (Int32& socket : accepted)
+			SocketUtils::Close(socket);
+
+		// 4) 닫으면 더 이상 접속할 수 없다. 두 번 닫아도 괜찮다
+		listener.Close();
+		listener.Close();
+		Int32 late = SocketUtils::CreateSocket();
+		::connect(late, reinterpret_cast<const sockaddr*>(&target), sizeof(target));
+		pollfd waiting = { late, POLLOUT, 0 };
+		::poll(&waiting, 1, 1000);
+		int error = 0;
+		socklen_t errorSize = sizeof(error);
+		::getsockopt(late, SOL_SOCKET, SO_ERROR, &error, &errorSize);
+		closed = listener.GetFd() == SocketUtils::INVALID_SOCKET_FD && (waiting.revents & POLLERR) != 0 && error == ECONNREFUSED;
+		SocketUtils::Close(late);
+
+		// 5) 닫은 뒤 같은 포트로 다시 열 수 있다. 닫는 것은 소멸자에 맡긴다
+		restarted = listener.Start(&core, port, onAccept);
+	}
+	const bool noLeak = CountOpenFds() == fdCountBefore;
+
+	if (started == false || failSafe == false || allAccepted == false || addressOk == false || oneByOne == false
+		|| closed == false || restarted == false || noLeak == false)
+	{
+		std::cout << "[ListenerAccept] FAIL : started " << started << ", failSafe " << failSafe << ", allAccepted " << allAccepted
+			<< ", addressOk " << addressOk << ", oneByOne " << oneByOne << ", closed " << closed
+			<< ", restarted " << restarted << ", noLeak " << noLeak << std::endl;
+		return;
+	}
+
+	std::cout << "[ListenerAccept] OK" << std::endl;
+}
+
+// Dispatch가 불린 횟수를 세는 Listener
+class CountingListener : public Listener
+{
+public:
+	virtual void Dispatch(UInt32 events) override
+	{
+		++dispatchCount_;
+		Listener::Dispatch(events);
+	}
+
+	Int32 dispatchCount_ = 0;
+};
+
+void ListenerFdLimit()
+{
+	constexpr Int32 CLIENT_COUNT = 10;
+	constexpr Int32 FREE_COUNT = 3;       // 남겨 둘 fd 수. 이만큼만 받을 수 있다
+	const Int32 fdCountBefore = CountOpenFds();
+
+	EpollCore core;
+	CountingListener listener;
+	std::vector<Int32> accepted;
+	listener.Start(&core, 0, [&](Int32 clientSocket, const NetAddress&) { accepted.push_back(clientSocket); });
+
+	sockaddr_in kernelAddress = {};
+	socklen_t addressSize = sizeof(kernelAddress);
+	::getsockname(listener.GetFd(), reinterpret_cast<sockaddr*>(&kernelAddress), &addressSize);
+	NetAddress serverAddress;
+	NetAddress::Parse("127.0.0.1", NetAddress(kernelAddress).GetPort(), serverAddress);
+	const sockaddr_in target = serverAddress.ToSockAddr();
+
+	// 10명이 접속해서 줄을 선다
+	std::vector<Int32> clients;
+	for (Int32 i = 0; i < CLIENT_COUNT; ++i)
+	{
+		const Int32 client = SocketUtils::CreateSocket();
+		::connect(client, reinterpret_cast<const sockaddr*>(&target), sizeof(target));
+		pollfd waiting = { client, POLLOUT, 0 };
+		::poll(&waiting, 1, 1000);
+		clients.push_back(client);
+	}
+
+	// fd 한도를 낮추고 자리를 모두 채운 뒤, 3개만 비운다
+	rlimit oldLimit = {};
+	::getrlimit(RLIMIT_NOFILE, &oldLimit);
+	rlimit lowLimit = oldLimit;
+	lowLimit.rlim_cur = 128;
+	::setrlimit(RLIMIT_NOFILE, &lowLimit);
+	std::vector<Int32> fillers;
+	for (Int32 fd = ::dup(listener.GetFd()); fd != -1; fd = ::dup(listener.GetFd()))
+		fillers.push_back(fd);
+	for (Int32 i = 0; i < FREE_COUNT; ++i)
+	{
+		SocketUtils::Close(fillers.back());
+		fillers.pop_back();
+	}
+
+	// 1) 3명은 받고 7명은 끊는다. 그 뒤에는 깨울 일이 없어 조용하다
+	for (Int32 i = 0; i < 5; ++i)
+		core.Dispatch(20);
+	const bool quiet = listener.dispatchCount_ <= 2;
+	const bool acceptedOk = static_cast<Int32>(accepted.size()) == FREE_COUNT;
+
+	// 끊긴 클라이언트의 recv는 0을 돌려준다. 기다리게 두지 않고 바로 알려 준 것이다
+	Int32 rejectedCount = 0;
+	for (Int32 client : clients)
+	{
+		char data = 0;
+		if (::recv(client, &data, 1, MSG_DONTWAIT) == 0)
+			++rejectedCount;
+	}
+	const bool rejectedOk = rejectedCount == CLIENT_COUNT - FREE_COUNT;
+
+	// 2) 자리가 나면 새 접속을 다시 받는다
+	for (Int32& fd : fillers)
+		SocketUtils::Close(fd);
+	::setrlimit(RLIMIT_NOFILE, &oldLimit);
+	Int32 late = SocketUtils::CreateSocket();
+	::connect(late, reinterpret_cast<const sockaddr*>(&target), sizeof(target));
+	core.Dispatch(1000);
+	const bool recovered = static_cast<Int32>(accepted.size()) == FREE_COUNT + 1;
+
+	SocketUtils::Close(late);
+	for (Int32& client : clients)
+		SocketUtils::Close(client);
+	for (Int32& socket : accepted)
+		SocketUtils::Close(socket);
+	listener.Close();
+	const bool noLeak = CountOpenFds() == fdCountBefore + 2;    // 남은 것은 EpollCore의 fd 2개뿐이다
+
+	if (quiet == false || acceptedOk == false || rejectedOk == false || recovered == false || noLeak == false)
+	{
+		std::cout << "[ListenerFdLimit] FAIL : quiet " << quiet << " (" << listener.dispatchCount_ << "), acceptedOk " << acceptedOk
+			<< ", rejectedOk " << rejectedOk << ", recovered " << recovered << ", noLeak " << noLeak << std::endl;
+		return;
+	}
+
+	std::cout << "[ListenerFdLimit] OK" << std::endl;
+}
+
+/*
+	[Network 테스트] Session
+*/
+// 받은 데이터를 모두 모으는 Session. 'Q'를 받으면 스스로 접속을 끊는다
+class RecvTestSession : public Session
+{
+public:
+	virtual void OnRecv(const BYTE* pData, Int32 size) override
+	{
+		if (++workingCount_ > 1)
+			overlapped_ = true;
+
+		received_.insert(received_.end(), pData, pData + size);
+		const bool quit = pData[size - 1] == 'Q';
+		--workingCount_;
+		receivedSize_ += size;
+
+		if (quit)
+			Disconnect();
+	}
+	virtual void OnDisconnected() override { ++disconnectCount_; }
+
+	std::vector<BYTE> received_;
+	Atomic<Int32> receivedSize_ = 0;
+	Atomic<Int32> workingCount_ = 0;
+	Atomic<Int32> disconnectCount_ = 0;
+	Atomic<bool> overlapped_ = false;
+};
+
+// 조건이 맞을 때까지 최대 3초 기다린다
+static bool WaitUntil(const std::function<bool()>& condition)
+{
+	for (Int32 i = 0; i < 300 && condition() == false; ++i)
+		std::this_thread::sleep_for(std::chrono::milliseconds(10));
+	return condition();
+}
+
+void SessionRecv()
+{
+	constexpr Int32 WORKER_COUNT = 4;
+	constexpr Int32 USER_COUNT = 9;
+	constexpr Int32 DATA_SIZE = 20000;    // 한 번에 읽는 크기(4096)보다 커서 여러 번 나눠 읽어야 한다
+	const Int32 fdCountBefore = CountOpenFds();
+
+	bool dataOk = true;
+	bool oneByOne = true;
+	bool disconnectOk = false;
+	bool emptyOk = false;
+	bool startOk = false;
+	{
+		EpollCore core;
+		Listener listener;
+		RecvTestSession sessions[USER_COUNT];
+		Atomic<Int32> sessionCount = 0;
+		listener.Start(&core, 0, [&](Int32 clientSocket, const NetAddress& address)
+			{
+				sessions[sessionCount.load()].Start(&core, clientSocket, address);
+				++sessionCount;
+			});
+
+		sockaddr_in kernelAddress = {};
+		socklen_t addressSize = sizeof(kernelAddress);
+		::getsockname(listener.GetFd(), reinterpret_cast<sockaddr*>(&kernelAddress), &addressSize);
+		NetAddress serverAddress;
+		NetAddress::Parse("127.0.0.1", NetAddress(kernelAddress).GetPort(), serverAddress);
+		const sockaddr_in target = serverAddress.ToSockAddr();
+
+		for (Int32 i = 0; i < WORKER_COUNT; ++i)
+		{
+			GThreadManager->Launch([&]()
+				{
+					while (core.IsStopped() == false)
+						core.Dispatch(5000);
+				});
+		}
+
+		// 한 명씩 접속해서, 클라이언트와 Session의 번호를 맞춘다
+		Int32 clients[USER_COUNT];
+		for (Int32 i = 0; i < USER_COUNT; ++i)
+		{
+			clients[i] = SocketUtils::CreateSocket();
+			::connect(clients[i], reinterpret_cast<const sockaddr*>(&target), sizeof(target));
+			WaitUntil([&]() { return sessionCount == i + 1; });
+		}
+
+		// 1) 모두가 번갈아 조금씩 보낸다. 유저마다 내용이 다르다
+		constexpr Int32 PIECE_SIZE = 500;
+		for (Int32 offset = 0; offset < DATA_SIZE; offset += PIECE_SIZE)
+		{
+			for (Int32 i = 0; i < USER_COUNT; ++i)
+			{
+				BYTE piece[PIECE_SIZE];
+				for (Int32 k = 0; k < PIECE_SIZE; ++k)
+					piece[k] = static_cast<BYTE>('a' + (offset + k + i) % 26);
+				::send(clients[i], piece, PIECE_SIZE, MSG_NOSIGNAL);
+			}
+		}
+		for (RecvTestSession& session : sessions)
+			WaitUntil([&]() { return session.receivedSize_ == DATA_SIZE; });
+
+		// 2) 세 가지 방법으로 끊는다: 정상 종료, 강제 종료(RST), 서버가 OnRecv 안에서 끊기
+		for (Int32 i = 0; i < USER_COUNT; ++i)
+		{
+			if (i % 3 == 1)
+				SocketUtils::SetLinger(clients[i], true, 0);
+			if (i % 3 == 2)
+				::send(clients[i], "Q", 1, MSG_NOSIGNAL);
+			else
+				SocketUtils::Close(clients[i]);
+		}
+		disconnectOk = WaitUntil([&]()
+			{
+				Int32 count = 0;
+				for (RecvTestSession& session : sessions)
+					count += session.disconnectCount_;
+				return count == USER_COUNT;
+			});
+
+		core.Stop();
+		GThreadManager->Join();
+
+		for (Int32 i = 0; i < USER_COUNT; ++i)
+		{
+			// 보낸 순서와 내용이 그대로다. 다른 유저의 것과 섞이지 않았다
+			RecvTestSession& session = sessions[i];
+			const USize expectedSize = DATA_SIZE + (i % 3 == 2 ? 1 : 0);
+			if (session.received_.size() != expectedSize)
+				dataOk = false;
+			for (Int32 k = 0; k < DATA_SIZE && dataOk; ++k)
+			{
+				if (session.received_[k] != static_cast<BYTE>('a' + (k + i) % 26))
+					dataOk = false;
+			}
+
+			if (session.overlapped_)
+				oneByOne = false;
+
+			// 다시 끊어도 한 번만 알려 준다
+			session.Disconnect();
+			if (session.disconnectCount_ != 1 || session.GetFd() != SocketUtils::INVALID_SOCKET_FD)
+				disconnectOk = false;
+			SocketUtils::Close(clients[i]);
+		}
+	}
+
+	// 3) 읽을 데이터가 없을 때 불려도 끊지 않는다. 그 뒤에 온 데이터도 받는다
+	{
+		EpollCore core;
+		RecvTestSession session;
+		int pair[2];
+		::socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, pair);
+		startOk = session.Start(&core, pair[0], NetAddress()) && session.Start(&core, pair[1], NetAddress()) == false
+			&& session.GetFd() == pair[0];
+		session.Dispatch(EPOLLIN);
+		::send(pair[1], "x", 1, MSG_NOSIGNAL);
+		core.Dispatch(1000);
+		emptyOk = session.disconnectCount_ == 0 && session.receivedSize_ == 1;
+		::close(pair[1]);
+	}
+	const bool noLeak = CountOpenFds() == fdCountBefore;
+
+	if (dataOk == false || oneByOne == false || disconnectOk == false || emptyOk == false || startOk == false || noLeak == false)
+	{
+		std::cout << "[SessionRecv] FAIL : dataOk " << dataOk << ", oneByOne " << oneByOne << ", disconnectOk " << disconnectOk
+			<< ", emptyOk " << emptyOk << ", startOk " << startOk << ", noLeak " << noLeak << std::endl;
+		return;
+	}
+
+	std::cout << "[SessionRecv] OK" << std::endl;
 }

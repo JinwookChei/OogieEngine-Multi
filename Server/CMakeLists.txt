@@ -29,6 +29,10 @@ add_library(ServerCore STATIC
     ServerCore/Memory/Pool/ObjectPool.cpp
     ServerCore/Thread/ThreadManager.cpp
     ServerCore/Network/SocketUtils.cpp
+    ServerCore/Network/NetAddress.cpp
+    ServerCore/Network/EpollCore.cpp
+    ServerCore/Network/Listener.cpp
+    ServerCore/Network/Session.cpp
     ServerCore/Utility/Types.cpp
 )
 # PUBLIC: ServerCore를 링크하는 실행 파일에도 같은 설정이 전달된다

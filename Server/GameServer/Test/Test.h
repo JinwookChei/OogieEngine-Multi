@@ -45,6 +45,15 @@ void ObjectPoolMakeShared();      // use_count 1 → 2 → 1, weak_ptr을 남기
 void SocketCreateClose();         // 논블로킹 TCP 소켓 만들기, 닫은 뒤 INVALID_SOCKET_FD, fd가 모자라면 크래시 없이 INVALID_SOCKET_FD
 void SocketOptions();             // SO_REUSEADDR, TCP_NODELAY, SO_LINGER를 켜고 끈 값이 커널에 들어갔는지, 닫힌 소켓에는 실패를 돌려주는지
 void SocketBindListen();          // 지정한 포트로 열리는지, 이미 쓰는 포트는 실패하는지, 실제로 접속되는지
+void NetAddressConvert();         // 글자, NetAddress, sockaddr_in을 오가도 값이 같은지, 잘못된 IP 글자를 거르는지
+void SocketAccept();              // 접속한 유저마다 새 소켓과 맞는 주소를 주는지, 아무도 없으면 EAGAIN으로 돌아오는지
+void EpollRegister();             // 등록과 해제가 커널의 목록에 그대로 반영되는지, 두 번 등록과 닫힌 소켓은 실패하는지
+void EpollDispatch();             // 소식이 온 객체만 소식의 종류와 함께 불리는지, 시간 초과와 시그널은 오류로 보지 않는지
+void EpollStop();                 // 잠든 워커 4개가 Stop 한 번으로 모두 끝나는지, 그 전에는 자고 있는지
+void EpollOneShot();              // 꺼진 알림이 Modify로 다시 켜지는지, 워커 4개가 한 소켓을 동시에 처리하지 않는지
+void ListenerAccept();            // 한꺼번에 온 접속을 빠짐없이 한 번씩 받는지, 실패하거나 닫을 때 소켓이 남지 않는지
+void ListenerFdLimit();           // fd가 모자라면 넘친 접속을 바로 끊고 조용해지는지, 자리가 나면 다시 받는지
+void SessionRecv();               // 여러 유저가 보낸 데이터가 섞이거나 빠지지 않는지, 끊김을 한 번만 알려 주는지
 
 /*
 	크래시 테스트: 호출하면 반드시 크래시가 나야 정상이다. 한 번에 하나만 호출한다.

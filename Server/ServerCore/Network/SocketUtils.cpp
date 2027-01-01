@@ -4,6 +4,7 @@
 #include <netinet/tcp.h>  // TCP_NODELAY
 #include <unistd.h>       // close
 #include "SocketUtils.h"
+#include "NetAddress.h"
 
 namespace SocketUtils
 {
@@ -31,7 +32,7 @@ namespace SocketUtils
 		     SO_REUSEADDR = 서버를 껐다가 바로 켜도 같은 포트를 다시 쓸 수 있게 한다
 		     TCP_NODELAY  = 작은 데이터를 모으지 않고 바로 보낸다 (Nagle 알고리즘 끄기). TCP 전용
 		     SO_LINGER    = 닫을 때 아직 못 보낸 데이터를 어떻게 할지 정한다
-		     SO_KEEPALIVE = 오래 조용한 연결이 살아 있는지 커널이 확인한다
+		     SO_KEEPALIVE = 주기적으로 TCP 프로토콜 연결 상태를 확인해서 끊어진 연결을 감지한다.
 		     SO_RCVBUF, SO_SNDBUF = 커널의 받기, 보내기 버퍼 크기
 	*/
 	Int32 CreateSocket()
@@ -102,5 +103,30 @@ namespace SocketUtils
 	{
 		// SOMAXCONN: 기다리는 줄의 최대 길이. 시스템이 정해 둔 큰 값을 쓴다
 		return ::listen(socket, SOMAXCONN) == 0;
+	}
+
+	/*
+		[accept와 accept4]
+		둘 다 기다리는 줄에서 접속 하나를 꺼내 새 소켓을 돌려준다.
+		     accept  : 새 소켓이 블로킹으로 나온다. 듣는 소켓이 논블로킹이어도 물려받지 않는다
+		     accept4 : 네 번째 인자로 새 소켓의 옵션을 정할 수 있다 (Linux 전용)  ← 사용
+
+		[accept4() 인자]
+		1. 듣는 소켓
+		2. 접속한 쪽의 주소를 받을 곳
+		3. 그곳의 크기. 부르기 전에 넣어 두면, 커널이 실제로 적은 크기로 바꿔 준다
+		4. 새 소켓의 옵션 (SOCK_NONBLOCK, SOCK_CLOEXEC)
+	*/
+	Int32 Accept(Int32 listenSocket, NetAddress& outAddress)
+	{
+		sockaddr_in address = {};
+		socklen_t addressSize = sizeof(address);
+
+		const Int32 clientSocket = ::accept4(listenSocket, reinterpret_cast<sockaddr*>(&address), &addressSize, SOCK_NONBLOCK | SOCK_CLOEXEC);
+		if (clientSocket == INVALID_SOCKET_FD)
+			return INVALID_SOCKET_FD;
+
+		outAddress = NetAddress(address);
+		return clientSocket;
 	}
 }

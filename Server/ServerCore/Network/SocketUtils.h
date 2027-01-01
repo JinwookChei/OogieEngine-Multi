@@ -1,6 +1,9 @@
 ﻿#pragma once
 #include "Types.h"
 
+// 함수 선언에는 이름만 있으면 되므로 NetAddress.h는 .cpp에서 include한다
+class NetAddress;
+
 /*
 		[SocketUtils]
 		Linux 소켓 함수를 감싼 함수 모음. 소켓은 커널이 주는 번호(fd)로 다룬다.
@@ -43,4 +46,10 @@ namespace SocketUtils
 	// 접속 받을 준비하기 (listen). 들어온 접속이 기다리는 줄을 만든다
 	// BindAnyAddress로 포트를 붙인 뒤에 부른다
 	bool Listen(Int32 socket);
+
+	// 접속 하나 받기 (accept). 기다리는 줄에서 한 명을 꺼내, 그 유저와 통신할 새 소켓을 돌려준다
+	//   성공 : 새 소켓 번호(논블로킹). outAddress에는 접속한 쪽의 주소를 담는다
+	//   실패 : INVALID_SOCKET_FD. outAddress는 바꾸지 않는다
+	// 줄에 아무도 없을 때도 실패로 돌아온다. 이때 errno는 EAGAIN이고, 오류가 아니라 "다 받았다"는 뜻이다
+	Int32 Accept(Int32 listenSocket, NetAddress& outAddress);
 }
