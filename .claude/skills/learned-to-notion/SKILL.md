@@ -79,3 +79,4 @@ python3 .claude/skills/learned-to-notion/check.py Docs/Diagrams/<파일>.html <�
 | mmap 정리 (Linux 가상 메모리) | `4456412b-0acd-815e-84a8-eaa7afa7d437` | 없음 (원본 `Docs/Study/PhaseL_mmap.md`) |
 | VirtualAlloc vs mmap: 할당 위치의 차이 | `4456412b-0acd-81e7-b775-ff15c59efbd7` | `PhaseL_VirtualAlloc_vs_mmap.html` |
 | ABA 문제: lock-free 스택과 MemoryPool | `4466412b-0acd-8163-94aa-ca257a874148` | `PhaseL_ABA.html` |
+| EPOLLONESHOT과 Modify: 한 유저는 워커 한 명만 맡는다 | `4486412b-0acd-81bc-b439-f7694e8f96d3` | `Phase1-4_Epoll.html` (예제 `Docs/Examples/EpollOneShot.cpp`) |

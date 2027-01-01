@@ -11,20 +11,21 @@
 | 항목 | 상태 |
 |---|---|
 | 작업 브랜치 | `feature/phase1-4-network` (`main`에서 갈라짐, 2026-12-31) |
-| 현재 위치 | **Phase 1-4 Step 1 진행 중** (Step 1 `SocketUtils` 1-1~1-3 완료, `MSG_NOSIGNAL`은 Session의 Send에서. Debug 29 / Release 32 OK. 커밋 완료). Phase L 완료 (2026-12-31): lock-free 스택 ① CAS `Push`, ② `Pop`, ④ 순번 태그 완료. ⑤에서 `MemoryPool`을 부모 클래스와 종류별 구현으로 나눴고, `LockFreeMemoryPool` (⑤-1 클래스와 등록, ⑤-2 헤더를 한 번만 만들기)까지 완료. ⑤-3 측정도 완료, 기본 풀은 `Malloc`으로 결정(2026-12-31). 스레드별 캐시는 나중으로 미룸(Phase 7). ③ ABA 정식 테스트까지 완료 (`LockFreeStackAba`). L-4까지 완료, PR 5로 `main`에 머지(2026-12-31). 지금은 Phase 1-4 Step 1-1 `SocketUtils`(만들기와 닫기) 작성 중. Mutex 풀 성능 측정(L-3-1, L-3-2)은 완료 |
+| 현재 위치 | **Phase 1-4 진행 중** (Step 1 `SocketUtils` 1-1~1-3 완료, `MSG_NOSIGNAL`은 Session의 Send에서. 커밋 완료. Step 2 `NetAddress`와 Step 3 `EpollCore`(등록·해제, `Dispatch`, `Stop`), Step 4 `Modify`, Step 5-1 `Accept`, 5-2 `Listener`, 5-3 fd 고갈 처리, Step 6-1 `Session` 받기 완료, 커밋 전. **2027-01-02부터 "✂️ 줄인 계획"의 1단계로 진행.** Debug 38 / Release 41 OK, TSan 경고 0). Phase L 완료 (2026-12-31): lock-free 스택 ① CAS `Push`, ② `Pop`, ④ 순번 태그 완료. ⑤에서 `MemoryPool`을 부모 클래스와 종류별 구현으로 나눴고, `LockFreeMemoryPool` (⑤-1 클래스와 등록, ⑤-2 헤더를 한 번만 만들기)까지 완료. ⑤-3 측정도 완료, 기본 풀은 `Malloc`으로 결정(2026-12-31). 스레드별 캐시는 나중으로 미룸(Phase 7). ③ ABA 정식 테스트까지 완료 (`LockFreeStackAba`). L-4까지 완료, PR 5로 `main`에 머지(2026-12-31). Mutex 풀 성능 측정(L-3-1, L-3-2)은 완료 |
 | 완료 | Phase L Step L-1 (CMake, 1:1 이식) / Step L-2 (Stomp 가드 페이지, 크기 기록) / Phase 0 / Phase 1-1 전체 / Phase 1-2 전체 (Lock, LockGuard, 매크로, DeadLockProfiler Push/Pop/CheckCycle, 사이클 테스트) / Phase 1-3 Step 1 (BaseAllocator, xnew/xdelete) / Step 2 (StompAllocator, `DefaultAllocator` Debug 전용) / Step 3-1 (MemoryHeader) / Step 3-2 (MemoryPool) / Step 4-1 (Memory, GMemory) / Step 4-2 (PoolAllocator, Release의 `DefaultAllocator` 교체) / Step 5 (MakeShared) / Step 6-1 (StlAllocator, `USize`) / Step 6-2 (MakeShared → `std::allocate_shared`) / Step 7 (Container.h 별칭) / Step 8-1 (ObjectPool, ObjectPoolBase) / Step 8-2 (ObjectPool::MakeShared) |
 | 마지막 작업 | 2026-12-29 — Server를 Ubuntu로 이식 시작: CMake 구성, MSVC/Windows 전용 코드 치환, 문서 갱신. Debug/Release 빌드와 정상 테스트 통과 확인. / 2026-11-18 (세션 끝) — Phase 1-3 마무리: README 전체 그림 갱신, Notion 업로드(Phase 1-3 Step 5~8-2 추가 + 다이어그램 2개), 커밋 `3e7181a`(Step 8-2 코드)·`60e54f9`(문서) push, `ObjectPool.cpp` `static_cast` 띄어쓰기 수정. / 2026-11-18 — 다이어그램: `Docs/Diagrams/Phase1-3_Memory.html`을 Step 8-2까지 확장(입구별 경로, Stomp 계산기, MemoryPool 조작, Vector 재할당, ObjectPool, 두 MakeShared는 "답 보기" 버튼 뒤), 새 파일 `Phase1-3_MemoryPool.html`(Memory ↔ MemoryPool 관계). 학습 정리에 링크 2줄. StlAllocator 설명 + Step 8-2 Q1·Q2, Step 6-2 Q1·Q2 해설 기록 (해설 요청). / 2026-11-18 — Step 8-2: `MakeShared`는 사용자가 쓰다가 막혀서 요청으로 Claude가 작성 (`Pop` → 3인자 `SharedPtr(pObj, Push, StlAllocator<Type>())`), `[MakeShared]` 블록 주석 추가. 테스트 `ObjectPoolMakeShared`는 요청으로 Claude가 작성. 이때 `StlAllocator` 클래스 본문의 `STATIC_ASSERT(alignof(Type))`가 불완전 타입(컨트롤 블록) 때문에 C2139를 내서 `allocate()` 안으로 옮김. Debug/Release 전체 OK. / 2026-11-17 — Step 8-1: `ObjectPoolBase`는 사용자가 작성, `ObjectPool<Type>` 템플릿·`[ObjectPool]` 블록 주석·테스트 2개(`ObjectPoolPopPush`, `ObjectPoolConcurrent`, 보조 클래스 `ObjectPoolTestBlock`)·프로젝트 등록·`ObjectPool.cpp`의 `pch.h` include는 사용자 요청으로 Claude가 작성. 확인 질문 2개 정리. / 2026-11-11 — 정수 타입 별칭 PascalCase로 변경(`int32` → `Int32`, `SharedPtr<T>` 추가, 커밋 `76e7baa`), Step 5 MakeShared 구현 + 테스트 2개 (`MakeSharedRefCount`, `MakeSharedPoolReuse`), 확인 질문 2개 정리. Notion 업로드 스킬(`notion-sync`) 추가, 학습 정리를 Notion에 Phase 1-3 Step 4-2까지 반영. Step 6-1 StlAllocator + `USize` 별칭 + 테스트 2개 (`StlAllocatorAllocFree`, `StlAllocatorContainers`), 확인 질문 2개 정리. Step 6-2 MakeShared를 `allocate_shared`로 변경 + 테스트 수정/추가 (`MakeSharedPoolReuse`, `MakeSharedWeakHoldsBlock`), 코드와 테스트는 사용자 요청으로 Claude가 작성. Step 7 `Container.h` + 테스트 2개 (`ContainerAliases`, `ContainerString`)는 사용자 요청으로 Claude가 작성, 확인 질문 2개 정리. 학습 정리에서 "🔧 강의와 다른 점" 섹션은 앞으로 쓰지 않기로 함 (기존 것은 유지) |
 | Notion | Phase 1-3 페이지에 `Phase1-3_Overview.html`(할당 전체 구조) 추가 (2026-12-30). `mmap 정리` 페이지 추가 (2026-12-29). Phase 1-3 전체(Step 8-2까지) + 다이어그램 2개 반영 (2026-11-18). Phase 1-3 페이지 "🗑️ 옛 다이어그램 (삭제 예정)" 섹션(제목 + embed 2개)은 사용자가 직접 삭제 |
 | 남은 숙제 | 없음 (`ObjectPool.cpp`의 `static_cast <Int32>` 띄어쓰기 2026-11-18 수정) |
 
 **확인 질문 (미답변)**
+- Phase 1-4 Step 3-3 Q1, Q2, Step 4 Q1, Q2, Step 5-2 Q1, Q2, Step 5-3 Q1, Step 6-1 Q1 → `Docs/Study/Phase1-4_Network.md`
 - Phase L Step L-3 Q1~Q5 → `Docs/Study/PhaseL_Linux.md`
 - Phase L Step L-2 Q1(왜 100개 중 1개만 잡혔나), Q2(주소 재사용과 Use-After-Free) → `Docs/Study/PhaseL_Linux.md`
 - Phase 1-3까지는 없음. Phase 1-3 Step 6-2 Q1·Q2, Step 8-2 Q1·Q2는 2026-11-18 해설 요청으로 Claude가 `💬 해설` 기록
 - 그 외 없음. Phase 1-2 Step 3~6, Phase 1-3 Step 1~2의 미답변 질문은 2026-10-28 사용자 요청으로 Claude가 해설을 채움 (학습 정리 문서의 `💬 (해설 요청)`)
 
 **테스트 현황** (`GameServer/Test/Test.cpp`, Step 4·6에서 사용자 요청으로 Claude가 작성)
-- 정상: `LockReentrancy`, `LockContention`, `NoCycleLock`, `XnewXdelete`, `StompAllocFree`, `StompNoLeak`, `StompGuardPage`, `MemoryHeaderAttachDetach`, `LockFreeStackAba`, `SocketCreateClose`, `SocketOptions`, `SocketBindListen`, `MemoryPoolReuse`, `MallocMemoryPoolNoReserve`, `MemoryPoolConcurrent`, `MemoryAllocReuse`, `MemoryBoundarySizes`, `MemoryConcurrent`, `PoolAllocatorAllocFree`, `MakeSharedRefCount`, `StlAllocatorAllocFree`, `StlAllocatorContainers`, `ContainerAliases`, `ContainerString`, `ObjectPoolPopPush`, `ObjectPoolConcurrent`, `ObjectPoolMakeShared` → Debug/Release 모두 통과 (ObjectPool의 재사용/useCount 검사는 Release만). `XnewPoolReuse`, `MakeSharedPoolReuse`, `MakeSharedWeakHoldsBlock` → Release 통과, Debug는 SKIP
+- 정상: `LockReentrancy`, `LockContention`, `NoCycleLock`, `XnewXdelete`, `StompAllocFree`, `StompNoLeak`, `StompGuardPage`, `MemoryHeaderAttachDetach`, `LockFreeStackAba`, `SocketCreateClose`, `SocketOptions`, `SocketBindListen`, `NetAddressConvert`, `EpollRegister`, `EpollDispatch`, `EpollStop`, `EpollOneShot`, `SocketAccept`, `ListenerAccept`, `ListenerFdLimit`, `SessionRecv`, `MemoryPoolReuse`, `MallocMemoryPoolNoReserve`, `MemoryPoolConcurrent`, `MemoryAllocReuse`, `MemoryBoundarySizes`, `MemoryConcurrent`, `PoolAllocatorAllocFree`, `MakeSharedRefCount`, `StlAllocatorAllocFree`, `StlAllocatorContainers`, `ContainerAliases`, `ContainerString`, `ObjectPoolPopPush`, `ObjectPoolConcurrent`, `ObjectPoolMakeShared` → Debug/Release 모두 통과 (ObjectPool의 재사용/useCount 검사는 Release만). `XnewPoolReuse`, `MakeSharedPoolReuse`, `MakeSharedWeakHoldsBlock` → Release 통과, Debug는 SKIP
 - `CrashStompUseAfterFree`(Debug만 AV), `CrashStompOverflow`(Debug/Release 모두 AV) → 사용자 확인 완료 (2026-10-27)
 - `CrashMemoryPoolDoublePush`(ASSERT_CRASH, Debug/Release) → 사용자 확인 완료 (2026-10-28)
 - `CrashMemoryDoubleRelease`(ASSERT_CRASH) → 사용자 확인 완료 (2026-10-31)
@@ -34,7 +35,7 @@
 
 **다음에 할 일**
 0. 작업 시작 전 `git pull`. 새 PC면 `Setup.md` 확인
-1. **Phase 1-4 Step 1** `SocketUtils`(Linux 소켓): 1-1 만들기와 닫기(완료 2026-12-31) → 1-2 옵션(완료 2026-12-31) → 1-3 주소 연결과 대기(완료 2026-12-31). **다음은 Step 2 `NetAddress`**
+1. **Phase 1-4 Step 1** `SocketUtils`(Linux 소켓): 1-1 만들기와 닫기(완료 2026-12-31) → 1-2 옵션(완료 2026-12-31) → 1-3 주소 연결과 대기(완료 2026-12-31). Step 2 `NetAddress`(완료 2026-12-31). Step 3-1 `EpollCore` 등록·해제(완료 2027-01-01). Step 3-2 `Dispatch`(완료 2027-01-01). Step 3-3 종료 신호(완료 2027-01-01). 워커 동시 처리 방식은 epoll 공유 + `EPOLLONESHOT`으로 결정(2027-01-01). Step 4 `Modify`(완료 2027-01-02). **다음은 Step 5 `Listener`: 5-1 `SocketUtils::Accept`(완료 2027-01-02) → 5-2 `Listener` 클래스(완료 2027-01-02) → 5-3 fd 고갈(`EMFILE`) 처리(완료 2027-01-02). 다음은 Step 6 `Session`: 6-1 받기(완료 2027-01-02) → 6-2 보내기 → 6-3 끊기와 수명**
 
 **테스트 코드 규칙**: 테스트는 `GameServer/Test/Test.h`/`Test.cpp`에 함수로 작성하고 `main`에서 호출만 한다. Claude는 테스트 코드를 주지 않고 지시만, 힌트 요청 시에만 코드 조각. **사용자가 "테스트를 작성해 달라"고 요청하면** Claude가 작성하고 Debug/Release 빌드·실행으로 확인한다 (Step 2, 3-1, 3-2는 요청으로 Claude가 작성). 지시할 때는 **테스트 함수 이름과 보조 클래스 이름을 먼저 정해서** 준다. 정상 테스트는 `main`에서 항상 켜 두고, 크래시 테스트(`Crash` 접두사)만 주석으로 둔다. 테스트는 값을 출력만 하지 않고 코드가 비교해서 `OK`/`FAIL`을 낸다.
 
@@ -84,6 +85,21 @@ OogieEngine-Multi/
 ```
 
 ---
+
+### ✂️ 줄인 계획 (2027-01-02 사용자 결정, 이 순서를 따른다)
+
+시간이 많지 않아서 **언제 멈춰도 보여 줄 것이 남는 순서**로 진행한다. 아래 로드맵의 Phase는 지우지 않고, 빠진 항목은 "나중에"로 둔다.
+
+| 단계 | 만드는 것 | 작업하는 날 (어림) | 멈췄을 때 보여 줄 것 |
+|---|---|---|---|
+| **1** (진행 중) | 1-4 나머지: `Session`, `Service`, Echo 서버 + 간단한 부하 테스트 | 4~7일 | epoll 서버와 성능 수치 |
+| **2** | 1-5 패킷 조립, 1-6 기본 `JobQueue`, 방 하나에서 입장과 이동 (봇으로 확인) | 7~10일 | 봇 여러 명이 움직이는 게임 서버 |
+| **3** | 클라이언트 연결, 이동만 (Phase 4, 5의 최소한) | 6~10일 | 내 엔진에서 여러 명이 움직이는 영상 |
+
+- **간단하게**: 패킷 코드는 생성기 없이 직접 작성, 이동 검증은 기본 검사만, 원격 캐릭터는 간단한 보간만, 부하 테스트는 핵심 조건만
+- **나중에**: AOI(시간이 남으면 가장 먼저), UDP, `io_uring`, 멀티 Room, 서버 이동 시뮬레이션, PacketGenerator
+- **진행 방식**: 기능 코드는 사용자가 직접 쓴다 (2027-01-02 사용자 요청). Claude는 짧은 명세와 리뷰, 테스트를 맡는다. 확인 질문은 면접에서 나올 만한 것 1개. `Session`과 `JobQueue`는 면접에서 설명할 수 있게 시간을 더 쓴다
+- 마감 날짜는 아직 정해지지 않았다
 
 ## 2. 전체 로드맵 한눈에 보기
 
@@ -270,11 +286,28 @@ Phase 9  포트폴리오 정리
     - 규칙: 옵션 외에는 같은 코드, 조건마다 3회 실행의 중앙값, 불리한 결과도 기록
     - 결과물: 표 + `Docs/Portfolio/` 문서
     - 예비 측정 (2026-12-31, 같은 PC, 10바이트 두 번 나눠 보내기, 100번 평균 1회): 끔 44.4ms, 켬 0.04ms. 정식 측정은 아직
-- [ ] `NetAddress`
-- [ ] `EpollCore` / `EpollObject` (등록·변경·해제, `epoll_wait` Dispatch, 종료 신호용 `eventfd`)
-- [ ] 여러 워커가 한 세션을 동시에 처리하지 않게 하는 방식 결정 (`EPOLLONESHOT` 또는 워커별 epoll)
-- [ ] `Listener` (`accept4`를 `EAGAIN`까지 반복, 🔧 fd 고갈 `EMFILE` 처리)
+- [x] `NetAddress` (2026-12-31, 첫 버전은 사용자, 완성은 요청으로 Claude가 작성. 테스트 `NetAddressConvert`)
+- [x] `EpollCore` / `EpollObject` (등록·변경·해제, `epoll_wait` Dispatch, 종료 신호용 `eventfd`)
+  - [x] 3-1 만들기, `Register`, `Unregister` (2027-01-01 요청으로 Claude가 작성, 테스트 `EpollRegister`)
+  - [x] 3-2 `epoll_wait` Dispatch, 레벨 트리거 (2027-01-01 사용자가 작성, 테스트 `EpollDispatch`는 Claude가 작성)
+  - [x] 3-3 종료 신호 `eventfd`, `Stop`, `IsStopped` (2027-01-01 요청으로 Claude가 작성, 테스트 `EpollStop`)
+- [x] 여러 워커가 한 세션을 동시에 처리하지 않게 하는 방식 결정 (`EPOLLONESHOT` 또는 워커별 epoll)
+  - 2027-01-01 비교 설명. **epoll 하나 공유 + `EPOLLONESHOT`으로 결정** (한 워커가 오래 걸려도 다른 유저가 멈추지 않음). 처리를 마친 워커가 다시 켠다. 코드는 Step 4 `EpollCore::Modify` (2027-01-02 Claude가 작성, 테스트 `EpollOneShot`)
+  - [ ] 🧪 비교 실험(포트폴리오): **epoll 하나 공유 + `EPOLLONESHOT` vs 워커별 epoll**. Echo 서버가 동작한 뒤 진행
+    - 목적: 공유 방식의 추가 `epoll_ctl` 비용과, 워커별 방식의 일 쏠림 중 무엇이 우리 서버에 더 큰 문제인가
+    - 바꿔 볼 조건: 접속 수, 워커 수, 모든 유저가 고르게 보냄 / 일부 유저만 바쁨, 처리 시간이 짧음 / 가끔 긴 처리가 섞임
+    - 잴 값: 초당 처리 수, 왕복 시간의 중앙값과 p99, 워커별 처리 수
+    - 규칙: epoll 구조 외에는 같은 코드, Release, 조건마다 3회 실행의 중앙값, 불리한 결과도 기록
+    - 결과물: 표 + `Docs/Portfolio/` 문서
+- [x] `Listener` (`accept4`를 `EAGAIN`까지 반복, 🔧 fd 고갈 `EMFILE` 처리)
+  - [x] 5-1 `SocketUtils::Accept` (2027-01-02, 첫 부분은 사용자, 완성은 요청으로 Claude가 작성. 테스트 `SocketAccept`)
+  - [x] 5-2 `Listener` 클래스 (2027-01-02, `.cpp`의 틀과 소멸자는 사용자, 나머지는 요청으로 Claude가 작성. 테스트 `ListenerAccept`)
+  - [x] 5-3 fd 고갈(`EMFILE`) 처리 (2027-01-02 요청으로 Claude가 작성, 테스트 `ListenerFdLimit`). 비상용 fd로 받아서 바로 끊는다. 1초 동안 `Dispatch` **약 182만 번 → 1번**, CPU **약 100% → 0.1% 미만** (3회 실행)
 - [ ] `Session` (Connect / Disconnect / Recv / Send, 이벤트 처리 중 생명주기 보장, 🔧 닫힌 fd 번호가 재사용될 때의 오인 방지)
+  - [ ] `EpollObject` 수명 지키기 (2027-01-01 나중으로 미룸): `Unregister` 없이 `delete`하면 UAF. 후보는 소멸자에서 등록 여부를 `ASSERT_CRASH`로 검사, 등록된 동안과 소식을 처리하는 동안 `SharedPtr`로 참조 쥐기
+  - [x] 6-1 받기, 끊김 알아차리기 (2027-01-02 요청으로 Claude가 작성, 테스트 `SessionRecv`). ThreadSanitizer가 `EPOLL_CTL_MOD`의 순서를 몰라 내는 잘못된 경고는 `EpollCore.cpp`에서 검사용 빌드에만 순서를 알려 주어 해결
+  - [ ] 6-2 보내기 (`MSG_NOSIGNAL`, 일부만 보내진 경우)
+  - [ ] 6-3 끊기와 수명 (여러 스레드의 `Disconnect`, `delete` 시점)
 - [ ] `Service` / `ServerService` / `ClientService` (ClientService는 DummyClient용)
 - [ ] 테스트: **Echo 서버** + DummyClient 1개 → 문자열 왕복
 
@@ -452,6 +485,14 @@ ClientA            GameServer(Room)            ClientB(기존 유저)
 - [ ] DummyClient: 봇 수 / 이동 주기 / 실행 시간을 인자로 받기
 - [ ] 측정: 접속자 수별 CPU, 메모리, 초당 패킷 처리량, Room Job 처리 지연
 - [ ] 병목 분석 (`perf`, FlameGraph, `strace -c`)
+- [ ] 🧪 비교 실험(포트폴리오): **워커 1개 → 여러 개** (2027-01-01 사용자 요청). 워커 1개로 시작하고, 부하 테스트에서 한계를 확인한 뒤 늘린다
+  - 목적: 워커 1개는 봇 몇 명부터 느려지는가? 원인은 정말 워커 하나의 CPU 한계인가? 늘리면 얼마나 좋아지는가?
+  - 준비: 워커 수를 `Service`의 설정값으로 두고 **기본값은 1**. 코드는 처음부터 여러 워커에서 안전하게 만든다 (`EPOLLONESHOT`)
+  - 순서: ① 워커 1개로 봇을 늘리며 느려지는 지점 찾기 → ② `perf`로 원인 확인 (워커가 코어 하나를 다 쓰는지) → ③ 워커 2, 4, 8개로 같은 부하를 다시 재기 → ④ 기준에 맞는 개수 고르기
+  - 바꿔 볼 조건: 봇 수, 워커 수, 패킷 하나를 처리하는 시간 (Echo만 / 이동 검증과 브로드캐스트 포함)
+  - 잴 값: 왕복 시간의 중앙값과 p99, 초당 처리 수, 워커별 CPU 사용률
+  - 규칙: 재기 전에 "느려졌다"의 기준을 먼저 정한다 (예: p99가 몇 ms를 넘으면). 봇은 가능하면 다른 PC에서 실행. 조건마다 3회 실행의 중앙값. **워커 1개로 충분하거나 늘려도 빨라지지 않으면 그 결과를 그대로 쓴다**
+  - 결과물: 표와 그래프 + `Docs/Portfolio/` 문서
 - [ ] 할당이 병목으로 나오면 **스레드별 캐시**를 `MemoryPool` 앞에 두기 (Phase L Step L-3에서 미룸). 순서: 스레드별 목록 → `Mutex` 풀과 여러 개씩 주고받기 → 스레드 종료 때 반납 → 측정 → 필요하면 `LockFree`로 교체
 - [ ] 개선 예: Room Update에서 이동 패킷을 틱 단위로 **모아서(Batching)** 브로드캐스트
 - [ ] 결과를 표/그래프로 기록 (README에 활용)
@@ -491,6 +532,9 @@ ClientA            GameServer(Room)            ClientB(기존 유저)
 | `StompAllocator` 가드 페이지 전후 | OS를 옮기면 메모리 검사 도구가 그대로 동작하는가? | Phase L Step L-2 | ✅ 측정 완료: 오버플로 검출 1/100 → 100/100, 누수 1000페이지 → 0. 고치기 전에도 기존 테스트는 전부 통과했다 |
 | 일반 할당 vs `MemoryPool` | 직접 만든 풀은 언제 유리하고 언제 불리한가? | Phase L Step L-3 | 🔧 1차 완료 (2026-12-31): 기본 풀 처리량이 스레드 8개에서 2.6 → 172.4 (`malloc`은 275.0). 자료: `Docs/Portfolio/MemoryPool.md`. 크기·사용 방식별 비교와 스레드별 캐시는 남음 |
 | `TCP_NODELAY` 켬 vs 끔 | 작은 이동 패킷의 지연은 Nagle 알고리즘 때문에 얼마나 늘어나는가? | Phase 1-4 (Echo 서버가 동작한 뒤) | ⬜ 계획만 있음 |
+| epoll 하나 공유 + `EPOLLONESHOT` vs 워커별 epoll | 추가 `epoll_ctl` 비용과 일 쏠림 중 무엇이 더 큰 문제인가? | Phase 1-4 (Echo 서버가 동작한 뒤) | ⬜ 계획만 있음 |
+| fd 고갈(`EMFILE`) 처리 전후 | 접속이 한도를 넘으면 서버는 어떻게 되는가? | Phase 1-4 Step 5-3 | ✅ 측정 완료 (2027-01-02): 1초 동안 `Dispatch` 약 182만 번 → 1번, CPU 약 100% → 0.1% 미만. 자료: `Docs/Portfolio/FdLimit.md` |
+| 워커 1개 → 여러 개 | 워커 1개는 봇 몇 명부터 느려지고, 늘리면 얼마나 좋아지는가? | Phase 7 (부하 테스트) | ⬜ 계획만 있음 |
 
 ---
 

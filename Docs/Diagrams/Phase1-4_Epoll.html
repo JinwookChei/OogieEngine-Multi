@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>epoll과 워커: 한 유저는 한 명만 맡는다</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* 색은 의미로만 쓴다: header(메타·풀 안) / data(사용자 데이터·사용 중) / free(빈칸·낭비) / accent(포인터·현재 선택) / danger(크래시·Debug) */
+:root {
+  --bg: #f3f5f7; --surface: #ffffff; --ink: #18212b; --muted: #5b6876; --line: #d3dae2;
+  --header: #0f7b72; --header-soft: #d5efec;
+  --data: #2f5fb3; --data-soft: #dce6f8;
+  --free: #8a96a3; --free-soft: #e7ebef;
+  --accent: #c26a12; --accent-soft: #f7e6d3;
+  --danger: #b83a3a;
+  --f-body: "IBM Plex Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+  --f-mono: "JetBrains Mono", Consolas, "D2Coding", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12171d; --surface: #1a2129; --ink: #e4e9ef; --muted: #98a5b3; --line: #2f3a46;
+    --header: #3cc2b5; --header-soft: #173a38; --data: #7aa2f0; --data-soft: #1e2c47;
+    --free: #7d8996; --free-soft: #232b34; --accent: #f0a050; --accent-soft: #3d2c1a; --danger: #e57373;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12171d; --surface: #1a2129; --ink: #e4e9ef; --muted: #98a5b3; --line: #2f3a46;
+  --header: #3cc2b5; --header-soft: #173a38; --data: #7aa2f0; --data-soft: #1e2c47;
+  --free: #7d8996; --free-soft: #232b34; --accent: #f0a050; --accent-soft: #3d2c1a; --danger: #e57373;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.65; }
+.wrap {
+  max-width: 920px; margin: 0 auto; padding-block: 40px 72px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 44px;
+}
+header h1 { font-size: 30px; line-height: 1.25; margin: 0 0 8px; text-wrap: balance; letter-spacing: -0.01em; }
+header p { margin: 0; color: var(--muted); max-width: 65ch; }
+.eyebrow { font-family: var(--f-mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); margin-bottom: 6px; }
+section { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+h2 { font-size: 20px; margin: 0; text-wrap: balance; }
+h3 { font-size: 15px; margin: 0; }
+p { margin: 0; max-width: 68ch; }
+.muted { color: var(--muted); }
+code, .mono { font-family: var(--f-mono); font-size: 0.88em; font-variant-numeric: tabular-nums; }
+code { background: var(--free-soft); padding: 1px 5px; border-radius: 4px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; min-width: 0; }
+.scroll { overflow-x: auto; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--muted); }
+.legend span::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; background: var(--c); }
+.chip { display: inline-block; font-family: var(--f-mono); font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid currentColor; vertical-align: 1px; white-space: nowrap; }
+.chip.done { color: var(--header); }
+.chip.now { color: var(--accent); }
+.chip.next { color: var(--muted); }
+button { font: inherit; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ── 단계 재생기 ── */
+.stepper { display: flex; flex-direction: column; gap: 12px; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.controls button { font-family: var(--f-mono); font-size: 13px; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.controls button:hover { border-color: var(--accent); color: var(--accent); }
+.controls button:disabled { opacity: 0.4; cursor: default; }
+.controls .pos { margin-left: auto; font-family: var(--f-mono); font-size: 12px; color: var(--muted); }
+.caption { font-size: 14px; min-height: 2.6em; }
+.caption b { color: var(--accent); }
+.stage { min-height: 120px; }
+
+/* ── 서버 그림 ── */
+.world { display: grid; grid-template-columns: 1.15fr .7fr 1.15fr; gap: 14px; align-items: stretch; }
+.col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.col > .t { font-size: 12px; color: var(--muted); font-weight: 700; }
+.box { border: 1.5px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--surface); transition: border-color .2s, background .2s; display: flex; flex-direction: column; gap: 6px; min-height: 92px; }
+.box .n { font-weight: 700; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.box.work { border-color: var(--data); background: var(--data-soft); }
+.box.sleep { background: var(--free-soft); }
+.box.bad { border-color: var(--danger); }
+.box.hot { border-color: var(--accent); background: var(--accent-soft); }
+.small { font-size: 13px; color: var(--muted); }
+.bell { font-size: 12px; font-weight: 500; white-space: nowrap; color: var(--header); }
+.bell.off { color: var(--muted); }
+.bell.none { color: var(--danger); }
+.pk { display: inline-block; font-size: 12px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--accent); background: var(--accent-soft); color: var(--accent); white-space: nowrap; }
+.row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.epoll { justify-content: center; text-align: center; }
+.verdict { font-weight: 700; }
+.verdict.bad { color: var(--danger); } .verdict.good { color: var(--header); }
+.toggle { display: flex; flex-wrap: wrap; gap: 8px; }
+.toggle button, .acts button { font-size: 14px; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.toggle button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.acts button:hover { border-color: var(--accent); color: var(--accent); }
+.codebox { font-family: var(--f-mono); font-size: 13px; background: var(--free-soft); border-radius: 8px; padding: 8px 0; overflow-x: auto; overflow-y: hidden; }
+.codebox div { padding: 2px 14px; white-space: pre; }
+.codebox .on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.log { font-size: 13px; margin: 0; padding-left: 20px; min-height: 130px; }
+.log li:first-child { color: var(--accent); font-weight: 700; }
+.stack { display: flex; flex-direction: column; gap: 14px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+@media (max-width: 720px) { header h1 { font-size: 25px; } .world { grid-template-columns: 1fr; } .epoll .box { min-height: 0; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="eyebrow">OogieEngine Server · Phase 1-4</div>
+  <h1>epoll과 워커: 한 유저는 한 명만 맡는다</h1>
+  <p>워커가 어떻게 자고 깨는지, 두 워커가 한 유저를 동시에 맡으면 무슨 사고가 나는지, <code>EPOLLONESHOT</code>과 <code>Modify</code>가 어떻게 막는지 눌러 보며 이해한다.</p>
+  <p style="margin-top:8px"><span class="chip done">완료</span> Register, Dispatch, Stop, Modify</p>
+</header>
+
+<section>
+  <h2>0. 먼저 단어 네 개</h2>
+  <div class="panel scroll">
+    <table>
+      <tr><th>코드에서</th><th>병원으로 보면</th><th>하는 일</th></tr>
+      <tr><td>유저 (소켓)</td><td>환자</td><td>패킷을 보낸다</td></tr>
+      <tr><td>워커 스레드</td><td>의사</td><td>소식이 올 때까지 자고, 오면 처리한다</td></tr>
+      <tr><td>epoll</td><td>접수 데스크</td><td>누구에게 소식이 왔는지 알고, 자는 워커를 깨운다</td></tr>
+      <tr><td>알림 (켜짐 / 꺼짐)</td><td>차트가 제자리에 있음 / 의사가 가져감</td><td>켜져 있어야 그 유저의 소식으로 워커를 깨운다</td></tr>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2>1. 워커의 하루: 자고, 깨고, 처리하고, 다시 잔다</h2>
+  <p class="muted">먼저 워커 1명과 유저 1명만 본다. 아래 코드에서 색칠된 줄이 지금 실행 중인 곳이다.</p>
+  <div class="panel stepper" id="st1">
+    <div class="controls">
+      <button type="button" data-act="first">⟲ 처음</button>
+      <button type="button" data-act="prev">◀ 이전</button>
+      <button type="button" data-act="next">다음 ▶</button>
+      <button type="button" data-act="play" aria-pressed="false">⏯ 자동</button>
+      <span class="pos" data-role="pos"></span>
+    </div>
+    <div class="caption" data-role="caption" aria-live="polite"></div>
+    <div class="stage" data-role="stage"></div>
+  </div>
+</section>
+
+<section>
+  <h2>2. 사고: 100골드로 200골드어치를 샀다</h2>
+  <p class="muted">유저 1은 100골드를 갖고 있다. 100골드짜리 물약과 100골드짜리 검을 연달아 산다. 두 경우를 번갈아 눌러 비교한다.</p>
+  <div class="toggle" id="mode2">
+    <button type="button" data-v="off" aria-pressed="true">기능이 없을 때</button>
+    <button type="button" data-v="on" aria-pressed="false">EPOLLONESHOT + Modify</button>
+  </div>
+  <div class="panel stepper" id="st2">
+    <div class="controls">
+      <button type="button" data-act="first">⟲ 처음</button>
+      <button type="button" data-act="prev">◀ 이전</button>
+      <button type="button" data-act="next">다음 ▶</button>
+      <button type="button" data-act="play" aria-pressed="false">⏯ 자동</button>
+      <span class="pos" data-role="pos"></span>
+    </div>
+    <div class="caption" data-role="caption" aria-live="polite"></div>
+    <div class="stage" data-role="stage"></div>
+  </div>
+</section>
+
+<section>
+  <h2>3. 직접 해 보기</h2>
+  <p class="muted">패킷 보내기 버튼을 <b>빠르게 여러 번</b> 누른다. 워커는 패킷 하나를 3초 동안 처리한다. 먼저 켬으로, 다음에 끔으로 해 본다.</p>
+  <div class="panel stack">
+    <div class="toggle" id="mode3">
+      <button type="button" data-v="on" aria-pressed="true">EPOLLONESHOT 켬</button>
+      <button type="button" data-v="forget" aria-pressed="false">켰는데 Modify를 잊음</button>
+      <button type="button" data-v="off" aria-pressed="false">EPOLLONESHOT 끔</button>
+    </div>
+    <div class="acts">
+      <button type="button" id="send0">유저 1 패킷 보내기</button>
+      <button type="button" id="send1">유저 2 패킷 보내기</button>
+      <button type="button" id="reset3">⟲ 처음</button>
+    </div>
+    <div id="sim"></div>
+    <div id="simv" class="verdict" aria-live="polite"></div>
+    <ul class="log" id="simlog"></ul>
+    <p class="small">이해하기 쉽게 단순하게 만든 그림이다. 워커는 한 번에 패킷 하나만 읽는다고 본다. 실제로는 쌓인 패킷을 한 번에 여러 개 읽을 수 있고, 어느 워커가 깨어날지는 커널이 고른다.</p>
+  </div>
+</section>
+
+<section>
+  <h2>4. 함수를 눌러 상태 바꿔 보기</h2>
+  <p class="muted">소켓 하나가 epoll 목록에서 어떤 상태인지 본다. 추천 순서: Register → 데이터 도착 → 데이터 도착 → Register → Modify</p>
+  <div class="panel stack">
+    <div class="acts">
+      <button type="button" data-f="reg">Register(EPOLLIN | EPOLLONESHOT)</button>
+      <button type="button" data-f="data">데이터 도착</button>
+      <button type="button" data-f="mod">Modify(EPOLLIN | EPOLLONESHOT)</button>
+      <button type="button" data-f="unreg">Unregister()</button>
+      <button type="button" data-f="reset">⟲ 처음</button>
+    </div>
+    <div id="fs"></div>
+    <div class="caption" id="fcap" aria-live="polite"></div>
+  </div>
+</section>
+
+<section>
+  <h2>5. 한 줄로 기억하기</h2>
+  <div class="panel stack">
+    <p><b>가져갈 때 자동으로 꺼지고(EPOLLONESHOT), 다 끝나면 내가 다시 켠다(Modify).</b></p>
+    <p><code>Modify</code>는 이 "다시 켠다"를 하는 함수 하나다.</p>
+  </div>
+</section>
+
+</div>
+
+<script>
+function $(id) { return document.getElementById(id); }
+
+// 단계 재생기. setFrames로 내용을 바꿔 끼울 수 있다
+function Stepper(root, frames, intervalMs) {
+  var index = 0, timer = null, btn = {};
+  var pos = root.querySelector('[data-role="pos"]');
+  var caption = root.querySelector('[data-role="caption"]');
+  var stage = root.querySelector('[data-role="stage"]');
+  root.querySelectorAll('[data-act]').forEach(function (b) { btn[b.getAttribute('data-act')] = b; });
+  function show(i) {
+    index = Math.max(0, Math.min(frames.length - 1, i));
+    caption.innerHTML = frames[index].caption;
+    stage.innerHTML = frames[index].html;
+    pos.textContent = (index + 1) + ' / ' + frames.length;
+    btn.first.disabled = btn.prev.disabled = (index === 0);
+    btn.next.disabled = (index === frames.length - 1);
+    if (index === frames.length - 1) stop();
+  }
+  function stop() { if (timer) { clearInterval(timer); timer = null; } btn.play.setAttribute('aria-pressed', 'false'); }
+  btn.first.addEventListener('click', function () { stop(); show(0); });
+  btn.prev.addEventListener('click', function () { stop(); show(index - 1); });
+  btn.next.addEventListener('click', function () { stop(); show(index + 1); });
+  btn.play.addEventListener('click', function () {
+    if (timer) { stop(); return; }
+    if (index === frames.length - 1) show(0);
+    btn.play.setAttribute('aria-pressed', 'true');
+    timer = setInterval(function () { show(index + 1); }, intervalMs || 3000);
+  });
+  show(0);
+  return { show: show, setFrames: function (f) { stop(); frames = f; show(0); } };
+}
+
+var BELL = { on: '<span class="bell">🔔 알림 켜짐</span>', off: '<span class="bell off">🔕 알림 꺼짐</span>', always: '<span class="bell none">🔔 항상 켜짐</span>' };
+
+// 유저 | epoll | 워커 그림
+function world(w) {
+  var users = w.users.map(function (u) {
+    return '<div class="box ' + (u.hot ? 'hot' : '') + '"><div class="n"><span>🧑 ' + u.name + '</span>' + BELL[u.bell] + '</div>' +
+      (u.note ? '<div class="small">' + u.note + '</div>' : '') +
+      '<div class="row">' + (u.queue.length ? '<span class="small">커널 버퍼:</span>' + u.queue.map(function (q) { return '<span class="pk">' + q + '</span>'; }).join('') : '<span class="small">기다리는 패킷 없음</span>') + '</div></div>';
+  }).join('');
+  var workers = w.workers.map(function (k) {
+    return '<div class="box ' + (k.job ? 'work' : 'sleep') + (k.bad ? ' bad' : '') + '"><div class="n"><span>👷 ' + k.name + '</span><span class="small">' + (k.job ? '일하는 중' : '💤 자는 중') + '</span></div>' +
+      (k.job ? '<div class="row"><span class="pk">' + k.job + '</span><span class="small">' + (k.note || '') + '</span></div>' : '<div class="small">' + (k.note || 'Dispatch에서 소식을 기다린다') + '</div>') + '</div>';
+  }).join('');
+  return '<div class="world"><div class="col"><div class="t">유저 (소켓)</div>' + users + '</div>' +
+    '<div class="col epoll"><div class="t">epoll</div><div class="box ' + (w.ring ? 'hot' : '') + '" style="justify-content:center;flex:1">' + (w.ring || '<span class="small">조용하다</span>') + '</div></div>' +
+    '<div class="col"><div class="t">워커 스레드</div>' + workers + '</div></div>';
+}
+
+/* ── 1. 워커의 하루 ── */
+var LINES = ['while (IsStopped() == false)', '    Dispatch(-1);', '        // epoll_wait: 소식이 올 때까지 잔다', '        // pObject->Dispatch(events): 그 유저의 일을 처리한다'];
+function withCode(w, line) {
+  return '<div class="stack">' + world(w) + '<div class="codebox">' + LINES.map(function (l, i) { return '<div class="' + (i === line ? 'on' : '') + '">' + l + '</div>'; }).join('') + '</div></div>';
+}
+function one(u, k, ring) { u.name = '유저 1'; u.bell = 'on'; k.name = '워커 A'; return { users: [u], workers: [k], ring: ring }; }
+Stepper($('st1'), [
+  { caption: '아무 일도 없다. 워커는 <b>자고 있다</b>. 자는 동안 CPU를 쓰지 않는다.', html: withCode(one({ queue: [] }, {}), 2) },
+  { caption: '유저 1이 "이동" 패킷을 보냈다. 패킷은 먼저 <b>커널 버퍼</b>에 쌓인다. 아직 우리 프로그램은 읽지 않았다.', html: withCode(one({ queue: ['이동'], hot: true }, {}), 2) },
+  { caption: 'epoll이 워커를 <b>깨운다</b>. "유저 1에게 읽을 것이 있다"고 알려 준다.', html: withCode(one({ queue: ['이동'] }, { job: '일어남', note: '누구 소식이지?' }, '🔔<br>유저 1<br>읽을 것 있음'), 2) },
+  { caption: '워커가 커널 버퍼에서 패킷을 <b>읽어서 처리한다</b>.', html: withCode(one({ queue: [] }, { job: '이동', note: '처리 중' }), 3) },
+  { caption: '다 했으면 반복문의 처음으로 돌아간다. 서버를 끄는 중이 아니면 다시 <b>잔다</b>.', html: withCode(one({ queue: [] }, {}), 0) }
+]);
+
+/* ── 2. 물약과 검 ── */
+function shop(gold, bell, queue, a, b, ring, verdict) {
+  function wk(name, j) { var k = { name: name }; if (j) { k.job = j[0]; k.note = j[1]; k.bad = j[2]; } return k; }
+  return world({ users: [{ name: '유저 1', bell: bell, queue: queue, note: '💰 ' + gold + '골드' }], workers: [wk('워커 A', a), wk('워커 B', b)], ring: ring }) +
+    (verdict ? '<p class="verdict ' + verdict[0] + '" style="margin-top:12px">' + verdict[1] + '</p>' : '');
+}
+var FR = {
+  off: [
+    { caption: '워커 두 명이 자고 있다. 이 유저의 알림은 <b>항상 켜져</b> 있다.', html: shop(100, 'always', []) },
+    { caption: '"물약 구매"가 왔다. <b>워커 A</b>가 깨어나 읽는다.', html: shop(100, 'always', [], ['물약 구매', '읽음'], null, '🔔<br>유저 1') },
+    { caption: 'A가 돈을 확인한다. 100골드다. 살 수 있다. <b>아직 돈을 빼지는 않았다.</b>', html: shop(100, 'always', [], ['물약 구매', '100골드 있음, 통과']) },
+    { caption: '그때 "검 구매"가 왔다. 알림이 켜져 있으니 <b>자고 있던 워커 B도 깨어난다.</b>', html: shop(100, 'always', [], ['물약 구매', '100골드 있음, 통과'], ['검 구매', '읽음', true], '🔔<br>유저 1') },
+    { caption: 'B도 돈을 확인한다. A가 아직 빼지 않아서 <b>여전히 100골드로 보인다.</b> 통과한다.', html: shop(100, 'always', [], ['물약 구매', '100골드 있음, 통과'], ['검 구매', '100골드 있음, 통과', true]) },
+    { caption: '둘 다 물건을 주고 100골드씩 뺀다.', html: shop(-100, 'always', [], ['물약 구매', '판매 완료', true], ['검 구매', '판매 완료', true], null, ['bad', '💥 사고: 100골드로 물약과 검을 모두 샀다. 두 워커가 한 유저를 동시에 맡아서 생긴 일이다.']) }
+  ],
+  on: [
+    { caption: '유저 1을 <b>EPOLLONESHOT</b>으로 등록했다. 알림은 켜져 있다.', html: shop(100, 'on', []) },
+    { caption: '"물약 구매"가 왔다. 워커 A가 깨어나고, 그 순간 유저 1의 알림이 <b>자동으로 꺼진다</b>.', html: shop(100, 'off', [], ['물약 구매', '읽음'], null, '🔔<br>유저 1<br>그리고 꺼짐') },
+    { caption: '"검 구매"가 왔다. 알림이 꺼져 있어서 <b>워커 B는 계속 잔다.</b> 패킷은 사라지지 않고 커널 버퍼에서 기다린다.', html: shop(100, 'off', ['검 구매'], ['물약 구매', '100골드 있음, 통과']) },
+    { caption: 'A가 물약을 팔고 100골드를 뺀다. 방해한 사람이 없다.', html: shop(0, 'off', ['검 구매'], ['물약 구매', '판매 완료']) },
+    { caption: '일을 다 끝낸 A가 <b>Modify</b>를 부른다. 알림이 다시 켜진다. 기다리던 패킷이 있으니 epoll이 바로 알린다.', html: shop(0, 'on', ['검 구매'], ['Modify 호출', '알림 다시 켜기'], null, '🔔<br>유저 1<br>읽을 것 있음') },
+    { caption: '워커 한 명이 "검 구매"를 읽는다. 알림은 다시 꺼진다. 이번에는 0골드로 보인다.', html: shop(0, 'off', [], null, ['검 구매', '0골드, 거절']) },
+    { caption: '처리를 마치고 다시 <b>Modify</b>. 처음 상태로 돌아왔다.', html: shop(0, 'on', [], null, null, null, ['good', '✅ 안전: 물약만 팔렸다. 한 번에 워커 한 명만 유저 1을 맡았다.']) }
+  ]
+};
+var st2 = Stepper($('st2'), FR.off);
+function toggle(root, fn) {
+  root.querySelectorAll('button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      root.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+      fn(b.getAttribute('data-v'));
+    });
+  });
+}
+toggle($('mode2'), function (v) { st2.setFrames(FR[v]); });
+
+/* ── 3. 직접 해 보기 ── */
+var WORK_MS = 3000;
+var sim = null, mode = 'on';
+function simReset() {
+  if (sim) sim.workers.forEach(function (k) { clearTimeout(k.timer); });
+  sim = { users: [0, 1].map(function (i) { return { name: '유저 ' + (i + 1), i: i ? '가' : '이', eul: i ? '를' : '을', armed: true, queue: [], next: 1 }; }),
+          workers: [{ name: '워커 A', user: -1 }, { name: '워커 B', user: -1 }], overlap: 0, log: [] };
+  simDraw();
+}
+function say(t) { sim.log.unshift(t); sim.log = sim.log.slice(0, 6); }
+function busyWith(u) { return sim.workers.filter(function (k) { return k.user === u; }).length; }
+// 알림이 켜져 있고 읽을 것이 있는 유저를, 쉬는 워커에게 하나씩 준다
+function match() {
+  sim.workers.forEach(function (k) {
+    if (k.user !== -1) return;
+    for (var u = 0; u < sim.users.length; ++u) {
+      var user = sim.users[u];
+      if (!user.armed || user.queue.length === 0) continue;
+      k.user = u; k.job = user.queue.shift();
+      say(k.name + '가 깨어나 ' + user.name + '의 ' + k.job + ' 처리 시작' + (mode === 'off' ? '' : ' → 알림 꺼짐'));
+      if (mode !== 'off') user.armed = false;
+      if (busyWith(u) > 1) { ++sim.overlap; say('💥 ' + user.name + user.eul + ' 두 워커가 동시에 처리하고 있다'); }
+      k.timer = setTimeout(finish, WORK_MS, k);
+      return;
+    }
+  });
+  simDraw();
+}
+function finish(k) {
+  var user = sim.users[k.user];
+  k.user = -1;
+  if (mode === 'on') { user.armed = true; say(k.name + ' 처리 끝 → Modify로 ' + user.name + '의 알림 켜기'); }
+  else if (mode === 'forget') say(k.name + ' 처리 끝. Modify를 부르지 않았다');
+  else say(k.name + ' 처리 끝');
+  match();
+}
+function simDraw() {
+  $('sim').innerHTML = world({
+    users: sim.users.map(function (u) { return { name: u.name, bell: mode === 'off' ? 'always' : (u.armed ? 'on' : 'off'), queue: u.queue }; }),
+    workers: sim.workers.map(function (k) { return k.user === -1 ? { name: k.name } : { name: k.name, job: k.job, note: sim.users[k.user].name + '의 일', bad: busyWith(k.user) > 1 }; }),
+    ring: sim.users.some(function (u) { return u.armed && u.queue.length; }) ? '🔔<br>읽을 것이 있는데<br>쉬는 워커가 없다' : ''
+  });
+  var stuck = sim.users.filter(function (u, i) { return mode === 'forget' && !u.armed && busyWith(i) === 0; });
+  var v = $('simv');
+  if (stuck.length) { v.className = 'verdict bad'; v.textContent = '🧊 ' + stuck.map(function (u) { return u.name; }).join(', ') + ' 멈춤: 알림이 꺼진 채라, 패킷을 더 보내도 아무도 깨어나지 않는다.'; }
+  else if (sim.overlap) { v.className = 'verdict bad'; v.textContent = '💥 한 유저를 두 워커가 동시에 맡은 횟수: ' + sim.overlap; }
+  else { v.className = 'verdict good'; v.textContent = '한 유저를 두 워커가 동시에 맡은 횟수: 0'; }
+  $('simlog').innerHTML = sim.log.map(function (l) { return '<li>' + l + '</li>'; }).join('');
+}
+function send(i) { var u = sim.users[i]; u.queue.push('패킷 ' + u.next++); say(u.name + u.i + ' ' + u.queue[u.queue.length - 1] + ' 보냄'); match(); }
+$('send0').addEventListener('click', function () { send(0); });
+$('send1').addEventListener('click', function () { send(1); });
+$('reset3').addEventListener('click', simReset);
+toggle($('mode3'), function (v) { mode = v; simReset(); });
+simReset();
+
+/* ── 4. 함수와 상태 ── */
+var fs = { in: false, armed: false, wait: 0 };
+function fDraw(text) {
+  $('fs').innerHTML = '<div class="box ' + (fs.in ? (fs.armed ? '' : 'hot') : 'sleep') + '"><div class="n"><span>epoll 목록</span>' + (fs.in ? BELL[fs.armed ? 'on' : 'off'] : '<span class="bell off">등록 안 됨</span>') + '</div>' +
+    '<div class="small">' + (fs.in ? '이 소켓이 목록에 <b>들어 있다</b>' : '목록이 비어 있다') + '</div><div class="small">커널 버퍼에서 기다리는 데이터: <b>' + fs.wait + '개</b></div></div>';
+  $('fcap').innerHTML = text;
+}
+var OK = '<b>true</b>. ', NG = '<b>false</b>. ';
+var F = {
+  reset: function () { fs = { in: false, armed: false, wait: 0 }; return '아직 등록하지 않았다. Register부터 눌러 본다.'; },
+  reg: function () {
+    if (fs.in) return NG + '이미 목록에 있다. 알림이 꺼져도 <b>목록에는 남아 있어서</b> 다시 넣을 수 없다. 이럴 때 Modify를 쓴다.';
+    fs.in = fs.armed = true;
+    return OK + '목록에 넣고 알림을 켰다.' + ring();
+  },
+  data: function () {
+    if (!fs.in) { ++fs.wait; return '데이터가 왔지만 등록하지 않은 소켓이라 아무도 모른다. 커널 버퍼에 쌓인다.'; }
+    if (!fs.armed) { ++fs.wait; return '알림이 꺼져 있어서 아무도 깨어나지 않는다. 데이터는 커널 버퍼에서 <b>기다린다</b>.'; }
+    fs.armed = false;
+    return '워커 한 명이 깨어나 읽고 처리한다. 알림은 <b>자동으로 꺼졌다</b>. 이제 Modify를 불러야 다시 켜진다.';
+  },
+  mod: function () {
+    if (!fs.in) return NG + '목록에 없는 소켓이라 바꿀 수 없다. 먼저 Register를 부른다.';
+    fs.armed = true;
+    return OK + '알림을 다시 켰다.' + ring();
+  },
+  unreg: function () {
+    if (!fs.in) return NG + '목록에 없는 소켓이다.';
+    fs.in = fs.armed = false;
+    return OK + '목록에서 뺐다. 이제 이 소켓의 소식은 오지 않는다.';
+  }
+};
+// 알림을 켰을 때 기다리던 데이터가 있으면 바로 소식이 온다
+function ring() {
+  if (fs.wait === 0) return '';
+  var n = fs.wait; fs.wait = 0; fs.armed = false;
+  return ' 기다리던 데이터 ' + n + '개가 있어서 <b>바로 소식이 왔다</b>. 워커 한 명이 모두 읽었고, 알림은 다시 꺼졌다.';
+}
+document.querySelectorAll('[data-f]').forEach(function (b) { b.addEventListener('click', function () { fDraw(F[b.getAttribute('data-f')]()); }); });
+fDraw(F.reset());
+</script>
+</body>
+</html>

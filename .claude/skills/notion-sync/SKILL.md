@@ -21,6 +21,8 @@ description: Docs/Study 학습 정리와 Docs/Diagrams 다이어그램(HTML)을 
 | mmap 정리 (Linux 가상 메모리) | 🗺️ | `4456412b-0acd-815e-84a8-eaa7afa7d437` | `PhaseL_mmap.md` |
 | 😝포트폴리오 소스: StompAllocator 가드 페이지 | 🛡️ | `4456412b-0acd-81d0-a153-d437c739c81b` | 없음 (Notion이 원본, 사용자도 직접 작성) |
 | 😝포트폴리오 소스: 일반 할당 vs MemoryPool | ⚖️ | `4456412b-0acd-81c2-bd8e-d9853c990f0c` | `Docs/Portfolio/MemoryPool.md` (같은 내용. 결론 칸은 사용자가 직접 작성) |
+| 😝포트폴리오 소스: 워커 1개 → 여러 개 | 👷 | `4486412b-0acd-8108-a92e-d047501275f4` | 없음 (Notion이 원본. 측정은 Phase 7, 배운 점은 사용자가 직접 작성) |
+| 😝포트폴리오 소스: 접속이 한도를 넘으면 | 🚪 | `4486412b-0acd-81a1-a576-d0c978a520d1` | `Docs/Portfolio/FdLimit.md` (같은 내용. 배운 점은 사용자가 직접 작성) |
 | 😝포트폴리오 소스: 새 소스 양식 | ✏️ | `4456412b-0acd-8102-b414-f9c623c88250` | 위와 같음 |
 
 - 새 Phase 페이지를 만들면 **이 표에 행을 추가**한다 (ID는 create-pages 결과에서).
